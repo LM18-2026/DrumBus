@@ -115,7 +115,7 @@ void DrumBusProcessor::prepareToPlay(double sr,int block){
  lastReverbLength=0.f;
  eqLevelGain=1.f;
  rmsInputSum=rmsOutputSum=0.0;rmsSamples=0;rmsTrim=1.f;
- rmsTrimSmooth.reset(sr,0.15);rmsTrimSmooth.setCurrentAndTargetValue(1.f);
+ rmsTrimSmooth.reset(sr,0.15);rmsTrim=savedRmsTrim.load();rmsTrimSmooth.setCurrentAndTargetValue(rmsTrim);
  setLatencySamples(0);
  sweetBassSmooth.reset(sr,0.04);sweetTrebleSmooth.reset(sr,0.04);
  sweetGainSmooth.reset(sr,0.04);sweetSatSmooth.reset(sr,0.04);
@@ -159,6 +159,7 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
   matched.store(false);capturedCount.store(0);readyToMatch.store(false);analysisPercent.store(0);
   rmsInputSum=rmsOutputSum=0.0;rmsSamples=0;rmsTrim=1.f;rmsTrimSmooth.setTargetValue(1.f);wasListening=false;
  }
+ if(restoreRmsRequested.exchange(false)){rmsTrim=savedRmsTrim.load();rmsTrimSmooth.setCurrentAndTargetValue(rmsTrim);}
  const bool listening=*state.getRawParameterValue("listen")>0.5f;
  double inputPowerBlock=0.0,inputPeakBlock=0.0;
  for(int c=0;c<2;++c){const auto* d=buffer.getReadPointer(c);for(int i=0;i<n;++i){inputPowerBlock+=(double)d[i]*d[i];inputPeakBlock=juce::jmax(inputPeakBlock,(double)std::abs(d[i]));}}
@@ -169,7 +170,7 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
   matched.store(false,std::memory_order_release);
   capturedCount.store(0,std::memory_order_release);
   rmsInputSum=rmsOutputSum=0.0;rmsSamples=0;
-  rmsTrim=1.f;rmsTrimSmooth.setTargetValue(1.f);
+  rmsTrim=1.f;savedRmsTrim.store(1.f);rmsTrimSmooth.setTargetValue(1.f);
   analysisPercent.store(0);
   readyToMatch.store(false,std::memory_order_release);
  }
@@ -251,7 +252,7 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
   rmsSamples+=count;
   if(rmsSamples>=captureSize && rmsInputSum>1.e-12 && rmsOutputSum>1.e-12){
    rmsTrim=juce::jlimit(0.25f,4.f,(float)std::sqrt(rmsInputSum/rmsOutputSum));
-   rmsTrimSmooth.setTargetValue(rmsTrim);
+   savedRmsTrim.store(rmsTrim);rmsTrimSmooth.setTargetValue(rmsTrim);
   }
  }
  for(int i=0;i<n;++i){
@@ -510,7 +511,7 @@ void DrumBusProcessor::buildMatch(){
   analyseFrame(captured.getReadPointer(0)+offset,input);
   ++frames;
  }
- if(frames==0)return;
+ if(frames==0){juce::SpinLock::ScopedLockType lock(eqLock);if(!savedInputValid)return;input=savedInputSpectrum;frames=1;}
  // Normalize log spectra to their mean shape. Reject bands with no signal.
  std::array<double,bands> difference{};
  double meanDifference=0.0;
@@ -568,13 +569,15 @@ void DrumBusProcessor::buildMatch(){
  }
  for(auto& channel:eqBanks[(size_t)next])for(auto& filter:channel)filter.reset();
  eqOutputGain=newOutputGain;
+ for(int b=0;b<bands;++b)savedInputSpectrum[b]=input[b]/frames;
+ savedInputValid=true;
  savedMatchGains=gains;
  savedMatchValid=true;
  pendingEqBank.store(next,std::memory_order_release);
 }
 
 bool DrumBusProcessor::getEqResponse(EqResponse& response){
- if(!matched.load(std::memory_order_acquire)){
+ if(!matched.load(std::memory_order_acquire)&&pendingEqBank.load(std::memory_order_acquire)<0){
   response.fill(0.f);
   return true;
  }
@@ -593,7 +596,8 @@ bool DrumBusProcessor::getEqResponse(EqResponse& response){
   const double hz=20.0*std::pow(1000.0,(double)i/(eqDisplayPoints-1));
   if(hz>=nyquist){nextResponse[(size_t)i]=0.f;continue;}
   double magnitude=1.0;
-  for(const auto& filter:eqBanks[(size_t)activeEqBank.load(std::memory_order_acquire)][0]){
+  const int pending=pendingEqBank.load(std::memory_order_acquire);
+  for(const auto& filter:eqBanks[(size_t)(pending>=0?pending:activeEqBank.load(std::memory_order_acquire))][0]){
    magnitude*=filter.coefficients->getMagnitudeForFrequency(hz,rate);
   }
   // Magnitude of dry/wet mixing, excluding time-varying RMS level trim.
@@ -621,6 +625,7 @@ void DrumBusProcessor::restoreSavedMatch(){
  for(auto& channel:eqBanks[(size_t)next])
   for(auto& filter:channel)filter.reset();
  pendingEqBank.store(next,std::memory_order_release);
+ analysisPercent.store(100);
 }
 DrumBusProcessor::CustomReference DrumBusProcessor::analyseCustomFile(const juce::File& file){
  CustomReference result;
@@ -671,7 +676,11 @@ void DrumBusProcessor::getStateInformation(juce::MemoryBlock& out){
   while(auto* old=xml->getChildByName("CUSTOM_REFERENCE"))xml->removeChildElement(old,true);
   auto* cr=xml->createNewChildElement("CUSTOM_REFERENCE");cr->setAttribute("valid",customReference.valid);cr->setAttribute("name",customReference.name);
   if(customReference.valid)for(int b=0;b<bands;++b)cr->setAttribute("band"+juce::String(b),customReference.power[b]);
+  while(auto* old=xml->getChildByName("MATCH_EQ_SNAPSHOT"))xml->removeChildElement(old,true);
   auto* eqState=xml->createNewChildElement("MATCH_EQ_SNAPSHOT");
+  eqState->setAttribute("rmsTrim",(double)savedRmsTrim.load());
+  eqState->setAttribute("inputValid",savedInputValid);
+  if(savedInputValid)for(int b=0;b<bands;++b)eqState->setAttribute("input"+juce::String(b),savedInputSpectrum[b]);
   eqState->setAttribute("valid",savedMatchValid);
   if(savedMatchValid)
    for(int b=0;b<bands;++b)
@@ -685,7 +694,10 @@ void DrumBusProcessor::setStateInformation(const void* d,int n){
  auto restoredState=juce::ValueTree::fromXml(*xml);
  bool hasPower=false; float oldSweet=0.f;
  for(int i=0;i<restoredState.getNumChildren();++i){auto child=restoredState.getChild(i);if(child.getProperty("id").toString()=="powerEnable")hasPower=true;if(child.getProperty("id").toString()=="sweetEnable")oldSweet=(float)child.getProperty("value");}
+ for(int i=restoredState.getNumChildren()-1;i>=0;--i){auto child=restoredState.getChild(i);if(child.hasType("MATCH_EQ_SNAPSHOT")||child.hasType("CUSTOM_REFERENCE"))restoredState.removeChild(i,nullptr);else if(child.getProperty("id").toString()=="listen")child.setProperty("value",0.f,nullptr);}
  state.replaceState(restoredState);
+ if(auto* p=state.getParameter("listen"))p->setValueNotifyingHost(0.f);
+ readyToMatch.store(false);
  if(!hasPower)if(auto* p=state.getParameter("powerEnable"))p->setValueNotifyingHost(oldSweet>0.5f?1.f:0.f);
  {
   juce::SpinLock::ScopedLockType lock(eqLock);
@@ -695,8 +707,12 @@ void DrumBusProcessor::setStateInformation(const void* d,int n){
    double sum=0;for(int b=0;b<bands;++b){double v=cr->getDoubleAttribute("band"+juce::String(b),-1);if(!std::isfinite(v)||v<0){customReference.valid=false;break;}customReference.power[b]=v;sum+=v;}
    if(!std::isfinite(sum)||sum<=0)customReference.valid=false;
   }
-  savedMatchValid=false;
+  savedMatchValid=false;savedInputValid=false;savedRmsTrim.store(1.f);
   if(const auto* eqState=xml->getChildByName("MATCH_EQ_SNAPSHOT")){
+   const double trim=eqState->getDoubleAttribute("rmsTrim",1.0);
+   if(std::isfinite(trim))savedRmsTrim.store((float)juce::jlimit(0.25,4.0,trim));
+   savedInputValid=eqState->getBoolAttribute("inputValid",false);
+   if(savedInputValid)for(int b=0;b<bands;++b){double v=eqState->getDoubleAttribute("input"+juce::String(b),-1);if(!std::isfinite(v)||v<0){savedInputValid=false;break;}savedInputSpectrum[b]=v;}
    if(eqState->getBoolAttribute("valid",false)){
     bool valid=true;
     std::array<float,bands> restored{};
@@ -711,6 +727,8 @@ void DrumBusProcessor::setStateInformation(const void* d,int n){
    }
   }
  }
+ restoreRmsRequested.store(true);
+ lastStrength=state.getRawParameterValue("strength")->load();
  if(savedMatchValid)restoreSavedMatch();
  else{
   matched.store(false,std::memory_order_release);
@@ -742,11 +760,11 @@ void DrumBusProcessor::resetAutoEq(){
  for(const char* id:{"listen","tiltDb","matchOutput","blend","strength","enable"}){
   if(auto* p=state.getParameter(id)){p->beginChangeGesture();p->setValueNotifyingHost(p->getDefaultValue());p->endChangeGesture();}
  }
- {juce::SpinLock::ScopedLockType lock(eqLock);savedMatchValid=false;savedMatchGains.fill(0.f);}
+ {juce::SpinLock::ScopedLockType lock(eqLock);savedMatchValid=false;savedInputValid=false;savedRmsTrim.store(1.f);savedMatchGains.fill(0.f);}
  pendingEqBank.store(-1);readyToMatch.store(false);matched.store(false);analysisPercent.store(0);autoEqResetRequested.store(true);
 }
 void DrumBusProcessor::resetPlugin(){
  for(auto* p:getParameters()){p->beginChangeGesture();p->setValueNotifyingHost(p->getDefaultValue());p->endChangeGesture();}
- {juce::SpinLock::ScopedLockType lock(eqLock);savedMatchValid=false;savedMatchGains.fill(0.f);}
+ {juce::SpinLock::ScopedLockType lock(eqLock);savedMatchValid=false;savedInputValid=false;savedRmsTrim.store(1.f);savedMatchGains.fill(0.f);}
  readyToMatch.store(false);matched.store(false);resetRequested.store(true);resetMeters();
 }
