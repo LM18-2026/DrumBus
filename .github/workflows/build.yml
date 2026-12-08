@@ -15,11 +15,11 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $plugin = Get-ChildItem build -Recurse -Directory -Filter 'LM18 DRUMS.vst3' | Select-Object -First 1
-          if (-not $plugin) { throw 'LM18 DRUMS.vst3 not found' }
-          Compress-Archive -Path $plugin.FullName -DestinationPath DRUMS-V0.46-Windows.zip
+          $plugin = Get-ChildItem build -Recurse -Directory -Filter 'LM18 - BALLPARK.vst3' | Select-Object -First 1
+          if (-not $plugin) { throw 'LM18 - BALLPARK.vst3 not found' }
+          Compress-Archive -Path $plugin.FullName -DestinationPath BALLPARK-V0.47-Windows.zip
       - uses: actions/upload-artifact@v5
         with:
-          name: DRUMS-V0.46-Windows
-          path: DRUMS-V0.46-Windows.zip
+          name: BALLPARK-V0.47-Windows
+          path: BALLPARK-V0.47-Windows.zip
           if-no-files-found: error
