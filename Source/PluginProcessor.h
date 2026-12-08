@@ -15,7 +15,7 @@ public:
  }
  juce::AudioProcessorEditor* createEditor() override;
  bool hasEditor() const override {return true;}
- const juce::String getName() const override {return "LM18 DRUMS";}
+ const juce::String getName() const override {return "LM18 - BALLPARK";}
  bool acceptsMidi() const override {return false;}
  bool producesMidi() const override {return false;}
  bool isMidiEffect() const override {return false;}
@@ -68,6 +68,10 @@ private:
  std::array<double,bands> reference{},input{},frequencies{};
  std::array<float,bands> savedMatchGains{};
  bool savedMatchValid=false;
+ std::array<double,bands> savedInputSpectrum{};
+ bool savedInputValid=false;
+ std::atomic<float> savedRmsTrim{1.f};
+ std::atomic<bool> restoreRmsRequested{false};
  std::array<float,fftSize> window{},frame{};
  std::array<float,fftSize*2> fftData{};
  using EqBank=std::array<std::array<juce::dsp::IIR::Filter<float>,bands>,2>;
