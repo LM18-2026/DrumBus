@@ -59,7 +59,14 @@ private:
    g.drawFittedText(b.getButtonText(),b.getLocalBounds().reduced(4),juce::Justification::centred,1);
   }
  } switchLook;
- std::array<juce::Rectangle<int>,6> panels{};
+ std::array<juce::Rectangle<int>,7> panels{};
+ bool lastMudEnd=false;
+ std::array<NumericSlider,6> mudSliders;
+ std::array<juce::ToggleButton,5> mudButtons;
+ juce::ToggleButton dsSection{"ON"};
+ std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>,6> mudSA;
+ std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>,5> mudBA;
+ std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dsSectionA;
  bool lastEnd=false,lastReverse=false;
  juce::ToggleButton powerEnabled{"ON"},powerDelta{"SAT DELTA"},powerCut{"LOCUT 250 Hz"};
  juce::TextButton rmsMatch{"AUTO GAIN"},pluginReset{"RESET PLUGIN"};
@@ -67,7 +74,9 @@ private:
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAttachment;
  void timerCallback() override {
   bool e=processor.state.getRawParameterValue("deessEnd")->load()>0.5f, r=processor.state.getRawParameterValue("moduleOrder")->load()>0.5f;
-  if(e!=lastEnd||r!=lastReverse){lastEnd=e;lastReverse=r;resized();}
+  bool m=processor.state.getRawParameterValue("mudEnd")->load()>0.5f;
+  if(e!=lastEnd||r!=lastReverse||m!=lastMudEnd){lastEnd=e;lastReverse=r;lastMudEnd=m;resized();}
+  mudButtons[1].setButtonText(m?"END OF CHAIN":"POST AUTO EQ");
   dsEnd.setButtonText(processor.state.getRawParameterValue("deessEnd")->load()>0.5f?"END OF CHAIN":"POST AUTO EQ");
   moduleOrder.setButtonText(processor.state.getRawParameterValue("moduleOrder")->load()>0.5f?"1176 > AMBIENCE":"AMBIENCE > 1176");
   powerDelta.setButtonText(powerDelta.getToggleState()?"SAT DELTA":"SAT FULL");
