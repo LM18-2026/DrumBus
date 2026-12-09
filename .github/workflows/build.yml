@@ -17,9 +17,9 @@ jobs:
         run: |
           $plugin = Get-ChildItem build -Recurse -Directory -Filter 'LM18 - BALLPARK.vst3' | Select-Object -First 1
           if (-not $plugin) { throw 'LM18 - BALLPARK.vst3 not found' }
-          Compress-Archive -Path $plugin.FullName -DestinationPath BALLPARK-V0.47-Windows.zip
+          Compress-Archive -Path $plugin.FullName -DestinationPath BALLPARK-V0.48-Windows.zip
       - uses: actions/upload-artifact@v5
         with:
-          name: BALLPARK-V0.47-Windows
-          path: BALLPARK-V0.47-Windows.zip
+          name: BALLPARK-V0.48-Windows
+          path: BALLPARK-V0.48-Windows.zip
           if-no-files-found: error
