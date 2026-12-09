@@ -149,7 +149,7 @@ void DrumBusEditor::resized(){
  juce::Slider* eq[]={&depth,&blend,&tiltAmount,&matchOutput};
  for(int j=0;j<4;++j)place(*eq[j],0,12,360+j*75,w-24,32);
  w=panels[6].getWidth();place(mudButtons[1],6,10,43,w-20,25);place(mudButtons[2],6,10,75,w-20,25);
- for(int j=0;j<6;++j)place(mudSliders[j],6,12,270+j*52,w-24,24);
+ for(int j=0;j<6;++j)place(mudSliders[j],6,12,258+j*56,w-24,24);
  place(mudButtons[3],6,10,590,(w-28)/2,25);place(mudButtons[4],6,w/2+4,590,(w-28)/2,25);
  w=panels[1].getWidth();place(dsEnd,1,10,43,w-20,25);place(dsDual,1,10,75,w-20,25);
  for(int b=0;b<2;++b){int y=110+b*305;for(int j=0;j<6;++j)place(dsSliders[b][j],1,58,y+25+j*36,w-68,18);for(int j=0;j<3;++j)place(dsButtons[b][j],1,10+j*(w-20)/3,y+244,(w-26)/3,23);}
@@ -165,7 +165,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.48", {10,8,420,38},23.f);
+ label("LM18 - BALLPARK | V0.49", {10,8,420,38},23.f);
  const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE","1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
  auto at=[&](int id,int x,int y,int w,int h){return juce::Rectangle<int>(panels[id].getX()+x,panels[id].getY()+y,w,h);};
@@ -173,7 +173,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto scale=[&](juce::Slider& sl,bool rotary){
  auto b=sl.getBounds();auto lo=sl.getMinimum(),hi=sl.getMaximum();
  g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(10.f)));
- if(rotary){auto cx=b.getCentreX();auto cy=b.getY()+(b.getHeight()-22)*0.5f;float rad=juce::jmin((float)b.getWidth(),(float)b.getHeight()-22)*0.48f;
+ if(rotary){auto cx=b.getCentreX();auto cy=b.getY()+(b.getHeight()-22)*0.5f;float rad=juce::jmin((float)b.getWidth(),(float)b.getHeight()-22)*0.49f;
  for(int i=0;i<=20;++i){float a=juce::MathConstants<float>::pi*(-0.75f+1.5f*i/20.f);float sn=std::sin(a),cs=std::cos(a);g.drawLine(cx+sn*rad,cy-cs*rad,cx+sn*(rad+((i%5==0)?5:2)),cy-cs*(rad+((i%5==0)?5:2)),1);if(i%5==0){auto v=sl.proportionOfLengthToValue(i/20.0);g.drawText(fmt(v),(int)(cx+sn*(rad+13))-20,(int)(cy-cs*(rad+10))-6,40,12,juce::Justification::centred);}}
  }else{int x=b.getX()+8,w=b.getWidth()-sl.getTextBoxWidth()-24,y=b.getBottom();for(int i=0;i<=20;++i){int xx=x+w*i/20;g.drawVerticalLine(xx,(float)y,(float)y+(i%5==0?5:2));if(i%5==0)g.drawText(fmt(sl.proportionOfLengthToValue(i/20.0)),xx-19,y+5,38,12,juce::Justification::centred);}}
  };
@@ -193,11 +193,11 @@ void DrumBusEditor::paint(juce::Graphics& g){
  }
  juce::Path path;for(size_t i=0;i<responseCurve.size();++i){float x=graph.getX()+graph.getWidth()*i/(responseCurve.size()-1),y=graph.getCentreY()-juce::jlimit(-30.f,30.f,responseCurve[i])*graph.getHeight()/60.f;if(i==0)path.startNewSubPath(x,y);else path.lineTo(x,y);}g.setColour(cyan);g.strokePath(path,juce::PathStrokeType(2));
  label(processor.matched.load()?"AUTO EQ READY":"ANALYSIS "+juce::String(processor.analysisPercent.load())+" %",at(0,12,325,panels[0].getWidth()-24,20));
- auto mg=at(6,12,115,panels[6].getWidth()-24,125).toFloat();g.setColour(bg);g.fillRect(mg);
+ auto mg=at(6,12,115,panels[6].getWidth()-24,115).toFloat();g.setColour(bg);g.fillRect(mg);
  double ml=mudSliders[1].getValue(),mh=juce::jmin(mudSliders[0].getValue(),ml*0.98);
  juce::Path mp;for(int i=0;i<=180;++i){double f=20*std::pow(250.0,i/180.0),db=-10*std::log10((1+std::pow(mh/f,8))*(1+std::pow(f/ml,8)));float x=mg.getX()+mg.getWidth()*i/180.f,y=mg.getY()+mg.getHeight()*(float)juce::jlimit(0.0,1.0,-db/60);if(i==0)mp.startNewSubPath(x,y);else mp.lineTo(x,y);}g.setColour(cyan);g.strokePath(mp,juce::PathStrokeType(2));
  const char* mn[]={"HIGH PASS 24 dB/OCT","LOW PASS 24 dB/OCT","THRESHOLD","RANGE","ATTACK","RELEASE"};
- for(int j=0;j<6;++j){label(mn[j],mudSliders[j].getBounds().translated(0,-20).withHeight(18),11);scale(mudSliders[j],false);}
+ for(int j=0;j<6;++j){label(mn[j],mudSliders[j].getBounds().translated(0,-15).withHeight(14),11);scale(mudSliders[j],false);}
  for(int c=0;c<2;++c){auto rr=at(6,12,645+c*35,panels[6].getWidth()-24,8);g.setColour(bg);g.fillRect(rr);g.setColour(cyan);g.fillRect(rr.withWidth((int)(rr.getWidth()*juce::jlimit(0.f,24.f,processor.mudGR[c].load())/24.f)));label(juce::String(c?"GR R ":"GR L ")+juce::String(processor.mudGR[c].load(),1)+" dB",rr.translated(0,-18).withHeight(16),11);}
  const char* dsNames[]={"Hz","Q","THR","RANGE","ATT","REL"};
  for(int b=0;b<2;++b){int y=110+b*305;label(b?"SIZZLE":"HARSHNESS",at(1,10,y,panels[1].getWidth()-20,20),14);for(int j=0;j<6;++j){label(dsNames[j],at(1,5,y+25+j*36,52,18),10);scale(dsSliders[b][j],false);}for(int c=0;c<2;++c){auto rr=at(1,25,y+273+c*10,panels[1].getWidth()-40,5);g.setColour(bg);g.fillRect(rr);g.setColour(cyan);g.fillRect(rr.withWidth((int)(rr.getWidth()*juce::jlimit(0.f,12.f,processor.deessGR[b][c].load())/12.f)));}}
