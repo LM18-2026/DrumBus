@@ -60,7 +60,9 @@ private:
  static juce::AudioProcessorValueTreeState::ParameterLayout params();
  void timerCallback() override;
  void analyseReference();
- void loadScaledReverb(float lengthControl);
+ void loadScaledReverb(float lengthControl,int ir);
+ int lastAmbienceIR=0;
+ std::atomic<int> activeAmbienceIR{0};
  void buildMatch();
  void restoreSavedMatch();
  void analyseFrame(const float* samples,std::array<double,bands>& totals);

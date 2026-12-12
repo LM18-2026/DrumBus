@@ -20,6 +20,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DrumBusProcessor::params(){
  p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"tiltDb",1},"Tilt dB",juce::NormalisableRange<float>(-12.f,12.f,0.1f),0.f));
  p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"reverbMix",1},"Reverb Dry Wet",juce::NormalisableRange<float>(0.f,100.f,1.f),0.f));
  p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"reverbLength",1},"Reverb IR Length",juce::NormalisableRange<float>(-100.f,100.f,1.f),0.f));
+ p.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"ambienceIR",1},"Ambience IR",juce::StringArray{"LexRoom1","Not Near","5 m","15 m"},0));
  p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"reverbEnable",1},"Reverb Enabled",true));
  p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"compEnable",1},"FET Compressor Enabled",false));
  p.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"compMode",1},"FET Channel Mode",juce::StringArray{"Stereo","Dual Mono"},0));
@@ -141,7 +142,9 @@ void DrumBusProcessor::prepareToPlay(double sr,int block){
  compModeSmooth.reset(sr,0.03);
  compModeSmooth.setCurrentAndTargetValue(state.getRawParameterValue("compMode")->load()>0.5f?1.f:0.f);
  compEnableSmooth.reset(sr,0.02);compEnableSmooth.setCurrentAndTargetValue(0.f);
- loadScaledReverb(0.f);
+ lastReverbLength=state.getRawParameterValue("reverbLength")->load();
+ lastAmbienceIR=(int)state.getRawParameterValue("ambienceIR")->load();
+ loadScaledReverb(lastReverbLength,lastAmbienceIR);
  captured.clear();
  capturedCount.store(0);
  readyToMatch.store(false);
@@ -288,7 +291,7 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
    const float w=reverbMix.getNextValue();
    for(int c=0;c<2;++c){
     auto* dst=buffer.getWritePointer(c);
-    dst[i]+=w*reverbBuffer.getSample(c,i);
+    dst[i]+=(w*(reverbBuffer.getSample(c,i)-(activeAmbienceIR.load()>0?dst[i]:0.f)));
    }
   }
  }
@@ -448,16 +451,25 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
  inputRmsDb.store(juce::Decibels::gainToDecibels((float)std::sqrt(meterInputEnergy/denom),-100.f));
  outputRmsDb.store(juce::Decibels::gainToDecibels((float)std::sqrt(meterOutputEnergy/denom),-100.f));
 }
-void DrumBusProcessor::loadScaledReverb(float amount){
+void DrumBusProcessor::loadScaledReverb(float amount,int ir){
  const double factor=amount<0.f?1.0+0.006*(double)amount:1.0+0.01*(double)amount;
  juce::WavAudioFormat wav;
- auto stream=std::make_unique<juce::MemoryInputStream>(BinaryData::LexRoom1_wav,(size_t)BinaryData::LexRoom1_wavSize,false);
+ const void* data=BinaryData::LexRoom1_wav; size_t bytes=BinaryData::LexRoom1_wavSize;
+ if(ir==1){data=BinaryData::LM18_Distance_V2_01_Not_Near_wav;bytes=BinaryData::LM18_Distance_V2_01_Not_Near_wavSize;}
+ if(ir==2){data=BinaryData::LM18_Distance_V2_02_5m_wav;bytes=BinaryData::LM18_Distance_V2_02_5m_wavSize;}
+ if(ir==3){data=BinaryData::LM18_Distance_V2_03_15m_wav;bytes=BinaryData::LM18_Distance_V2_03_15m_wavSize;}
+ auto stream=std::make_unique<juce::MemoryInputStream>(data,bytes,false);
  std::unique_ptr<juce::AudioFormatReader> reader(wav.createReaderFor(stream.release(),true));
  if(!reader||reader->lengthInSamples<2||reader->numChannels<1)return;
  const int original=(int)reader->lengthInSamples;
  const int channels=juce::jmin(2,(int)reader->numChannels);
  juce::AudioBuffer<float> source(channels,original);
  if(!reader->read(&source,0,original,0,true,true))return;
+ if(ir!=0){
+ reverb.loadImpulseResponse(std::move(source),reader->sampleRate,juce::dsp::Convolution::Stereo::yes,juce::dsp::Convolution::Trim::no,juce::dsp::Convolution::Normalise::no);
+ activeAmbienceIR.store(ir);return;
+ }
+ activeAmbienceIR.store(0);
  const int length=juce::jmax(2,(int)std::lround(original*factor));
  juce::AudioBuffer<float> scaled(channels,length);
  for(int c=0;c<channels;++c){
@@ -497,7 +509,8 @@ void DrumBusProcessor::timerCallback(){
  resetMeters();autoGainStatus.store(0);
  }
  const float length=*state.getRawParameterValue("reverbLength");
- if(length!=lastReverbLength){loadScaledReverb(length);lastReverbLength=length;}
+ const int ir=(int)state.getRawParameterValue("ambienceIR")->load();
+ if(ir!=lastAmbienceIR || (ir==0 && length!=lastReverbLength)){loadScaledReverb(length,ir);lastReverbLength=length;lastAmbienceIR=ir;}
 
  if(!readyToMatch.load(std::memory_order_acquire) && (eqCrossfading.load(std::memory_order_acquire)||pendingEqBank.load(std::memory_order_acquire)>=0))return;
  if(!readyToMatch.exchange(false)){

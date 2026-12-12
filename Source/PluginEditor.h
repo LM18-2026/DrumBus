@@ -104,7 +104,8 @@ private:
  NumericSlider blend,depth,tiltAmount,reverbWet,reverbLength;
  juce::ToggleButton reverbEnabled{"ON"},compEnabled{"ON"};
  NumericSlider compInput,compOutput,compAttack,compRelease;
- juce::ComboBox compRatio,compMode,referenceType;
+ juce::ComboBox compRatio,compMode,referenceType,ambienceIR;
+ std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ambienceIRAttachment;
  juce::TextButton moduleOrder{"AMBIENCE > 1176"};
  juce::TextButton meterReset{"RESET"};
  juce::ToggleButton sweetEnabled{"ON"};
