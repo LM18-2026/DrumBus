@@ -465,10 +465,6 @@ void DrumBusProcessor::loadScaledReverb(float amount,int ir){
  const int channels=juce::jmin(2,(int)reader->numChannels);
  juce::AudioBuffer<float> source(channels,original);
  if(!reader->read(&source,0,original,0,true,true))return;
- if(ir!=0 && amount==0.f){
- reverb.loadImpulseResponse(std::move(source),reader->sampleRate,juce::dsp::Convolution::Stereo::yes,juce::dsp::Convolution::Trim::no,juce::dsp::Convolution::Normalise::no);
- activeAmbienceIR.store(ir);return;
- }
  activeAmbienceIR.store(ir);
  const int length=juce::jmax(2,(int)std::lround(original*factor));
  juce::AudioBuffer<float> scaled(channels,length);
@@ -485,15 +481,20 @@ void DrumBusProcessor::loadScaledReverb(float amount,int ir){
  // Normalize the IR by its L2 energy instead of the sum of absolute taps.
  // The 0.35 target is deliberately conservative and limits excessive wet level.
  double maxEnergy=0.0;
+ double totalEnergy=0.0;
  for(int c=0;c<channels;++c){
   double energy=0.0;
   const float* taps=scaled.getReadPointer(c);
   for(int i=0;i<length;++i)energy+=(double)taps[i]*(double)taps[i];
   maxEnergy=juce::jmax(maxEnergy,energy);
+  totalEnergy+=energy;
  }
  if(ir==0 && maxEnergy>1.e-18){
   const float scale=(float)juce::jmin(4.0,0.35/std::sqrt(maxEnergy));
   scaled.applyGain(scale);
+ }else if(ir!=0 && totalEnergy>1.e-18){
+  // Unity expected stereo RMS gain for white noise; common gain preserves stereo balance.
+  scaled.applyGain((float)std::sqrt((double)channels/totalEnergy));
  }
  reverb.loadImpulseResponse(std::move(scaled),reader->sampleRate,
   channels==2?juce::dsp::Convolution::Stereo::yes:juce::dsp::Convolution::Stereo::no,
