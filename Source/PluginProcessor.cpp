@@ -465,11 +465,11 @@ void DrumBusProcessor::loadScaledReverb(float amount,int ir){
  const int channels=juce::jmin(2,(int)reader->numChannels);
  juce::AudioBuffer<float> source(channels,original);
  if(!reader->read(&source,0,original,0,true,true))return;
- if(ir!=0){
+ if(ir!=0 && amount==0.f){
  reverb.loadImpulseResponse(std::move(source),reader->sampleRate,juce::dsp::Convolution::Stereo::yes,juce::dsp::Convolution::Trim::no,juce::dsp::Convolution::Normalise::no);
  activeAmbienceIR.store(ir);return;
  }
- activeAmbienceIR.store(0);
+ activeAmbienceIR.store(ir);
  const int length=juce::jmax(2,(int)std::lround(original*factor));
  juce::AudioBuffer<float> scaled(channels,length);
  for(int c=0;c<channels;++c){
@@ -491,7 +491,7 @@ void DrumBusProcessor::loadScaledReverb(float amount,int ir){
   for(int i=0;i<length;++i)energy+=(double)taps[i]*(double)taps[i];
   maxEnergy=juce::jmax(maxEnergy,energy);
  }
- if(maxEnergy>1.e-18){
+ if(ir==0 && maxEnergy>1.e-18){
   const float scale=(float)juce::jmin(4.0,0.35/std::sqrt(maxEnergy));
   scaled.applyGain(scale);
  }
@@ -510,7 +510,7 @@ void DrumBusProcessor::timerCallback(){
  }
  const float length=*state.getRawParameterValue("reverbLength");
  const int ir=(int)state.getRawParameterValue("ambienceIR")->load();
- if(ir!=lastAmbienceIR || (ir==0 && length!=lastReverbLength)){loadScaledReverb(length,ir);lastReverbLength=length;lastAmbienceIR=ir;}
+ if(ir!=lastAmbienceIR || length!=lastReverbLength){loadScaledReverb(length,ir);lastReverbLength=length;lastAmbienceIR=ir;}
 
  if(!readyToMatch.load(std::memory_order_acquire) && (eqCrossfading.load(std::memory_order_acquire)||pendingEqBank.load(std::memory_order_acquire)>=0))return;
  if(!readyToMatch.exchange(false)){
