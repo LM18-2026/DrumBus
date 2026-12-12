@@ -307,22 +307,37 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
  const float attackMs=juce::jlimit(0.02f,0.8f,state.getRawParameterValue("compAttack")->load());
  const float releaseMs=juce::jlimit(50.f,1100.f,state.getRawParameterValue("compRelease")->load());
  const int ratioIndex=juce::jlimit(0,3,(int)state.getRawParameterValue("compRatio")->load());
+ // Behavioural feedback FET model, not a circuit-calibrated emulation.
  constexpr float ratios[]={4.f,8.f,12.f,20.f};
+ constexpr float thresholds[]={-20.f,-18.f,-16.f,-14.f};
+ constexpr float knees[]={6.f,4.f,2.f,1.f};
  const float ratio=ratios[ratioIndex];
- const float attackCoeff=std::exp(-1.f/(float)(rate*attackMs*0.001));
- const float releaseCoeff=std::exp(-1.f/(float)(rate*releaseMs*0.001));
+ const float threshold=thresholds[ratioIndex], knee=knees[ratioIndex];
+ // Four internal control steps per sample. Feedback loop gain is R-1;
+ // scale attack integration by R to retain a stable closed-loop response.
+ const float dt=1.f/(4.f*(float)rate);
+ const float attackStep=1.f-std::exp(-dt/(attackMs*0.001f*ratio));
+ const float slowStep=1.f-std::exp(-dt/0.18f);
  const float grVuAttack=std::exp(-1.f/(float)(rate*0.3));
  const float grVuRelease=std::exp(-1.f/(float)(rate*0.5));
- const auto updateDetector=[&](float detector,float& envelope,float& gainReduction){
-  const float coeff=detector>envelope?attackCoeff:releaseCoeff;
-  envelope=coeff*envelope+(1.f-coeff)*detector;
-  const float levelDb=juce::Decibels::gainToDecibels(juce::jmax(envelope,1.e-8f),-160.f);
-  const float over=levelDb+18.f;
-  float targetReduction=0.f;
-  if(over>1.5f)targetReduction=over*(1.f-1.f/ratio);
-  else if(over>-1.5f){const float x=over+1.5f;targetReduction=x*x*(1.f-1.f/ratio)/6.f;}
-  const float gainCoeff=targetReduction>gainReduction?attackCoeff:releaseCoeff;
-  gainReduction=gainCoeff*gainReduction+(1.f-gainCoeff)*targetReduction;
+ const auto fet=[](float x,float gr){
+  const float y=x*juce::Decibels::decibelsToGain(-gr);
+  const float drive=0.10f+0.20f*juce::jlimit(0.f,1.f,gr/24.f);
+  return std::tanh(y*drive)/drive;
+ };
+ const auto updateDetector=[&](float l,float r,float& history,float& gainReduction){
+  for(int sub=0;sub<4;++sub){
+   const float detector=juce::jmax(std::abs(fet(l,gainReduction)),std::abs(fet(r,gainReduction)));
+   const float over=juce::Decibels::gainToDecibels(juce::jmax(detector,1.e-8f),-160.f)-threshold;
+   float target=0.f;
+   if(over>=knee*0.5f)target=over*(ratio-1.f);
+   else if(over>-knee*0.5f){const float x=over+knee*0.5f;target=x*x*(ratio-1.f)/(2.f*knee);}
+   target=juce::jlimit(0.f,80.f,target);
+   history+=slowStep*(gainReduction-history);
+   const float releaseTime=releaseMs*0.001f*(1.f+2.f*juce::jlimit(0.f,1.f,history/18.f));
+   const float releaseStep=1.f-std::exp(-dt/(releaseTime*ratio));
+   gainReduction+=(target>gainReduction?attackStep:releaseStep)*(target-gainReduction);
+  }
  };
  compEnableSmooth.setTargetValue(compOn?1.f:0.f);
  compModeSmooth.setTargetValue(dualMono?1.f:0.f);
@@ -330,14 +345,14 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
  for(int i=0;i<n;++i){
   const float l=buffer.getSample(0,i),r=buffer.getSample(1,i);
   const float drivenL=l*inputGain,drivenR=r*inputGain;
-  updateDetector(juce::jmax(std::abs(drivenL),std::abs(drivenR)),compStereoEnvelope,compStereoGainDb);
-  updateDetector(std::abs(drivenL),compEnvelope[0],compGainDb[0]);
-  updateDetector(std::abs(drivenR),compEnvelope[1],compGainDb[1]);
+  updateDetector(drivenL,drivenR,compStereoEnvelope,compStereoGainDb);
+  updateDetector(drivenL,drivenL,compEnvelope[0],compGainDb[0]);
+  updateDetector(drivenR,drivenR,compEnvelope[1],compGainDb[1]);
   const float modeMix=compModeSmooth.getNextValue();
   const float grL=compStereoGainDb+(compGainDb[0]-compStereoGainDb)*modeMix;
   const float grR=compStereoGainDb+(compGainDb[1]-compStereoGainDb)*modeMix;
-  const float wetL=drivenL*juce::Decibels::decibelsToGain(-grL)*outputGain;
-  const float wetR=drivenR*juce::Decibels::decibelsToGain(-grR)*outputGain;
+  const float wetL=fet(drivenL,grL)*outputGain;
+  const float wetR=fet(drivenR,grR)*outputGain;
   const float mix=compEnableSmooth.getNextValue();
   buffer.setSample(0,i,l+(wetL-l)*mix);
   buffer.setSample(1,i,r+(wetR-r)*mix);
