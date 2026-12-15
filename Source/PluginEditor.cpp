@@ -16,11 +16,26 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  addAndMakeVisible(moduleOrder);
  moduleOrder.onClick=[this]{if(auto* p=processor.state.getParameter("moduleOrder")){p->beginChangeGesture();p->setValueNotifyingHost(p->getValue()>0.5f?0.f:1.f);p->endChangeGesture();}};
  addAndMakeVisible(loadRef);addAndMakeVisible(customName);
+ addAndMakeVisible(fixedRefFolder);addAndMakeVisible(selectRefFolder);
+ juce::PropertiesFile::Options refOptions;refOptions.applicationName="BALLPARK";refOptions.filenameSuffix="settings";refOptions.folderName="LM18";refOptions.osxLibrarySubFolder="Application Support";
+ refPreferences.setStorageParameters(refOptions);
+ auto* prefs=refPreferences.getUserSettings();
+ fixedRefFolder.setToggleState(prefs->getBoolValue("fixedReferenceFolder",false),juce::dontSendNotification);
+ selectRefFolder.setTooltip(prefs->getValue("referenceFolder","Select reference folder"));
+ fixedRefFolder.onClick=[this]{auto* p=refPreferences.getUserSettings();p->setValue("fixedReferenceFolder",fixedRefFolder.getToggleState());p->saveIfNeeded();};
+ selectRefFolder.onClick=[this]{
+  auto* p=refPreferences.getUserSettings();auto initial=juce::File(p->getValue("referenceFolder",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getFullPathName()));
+  folderChooser=std::make_unique<juce::FileChooser>("Select fixed reference folder",initial);
+  juce::Component::SafePointer<DrumBusEditor> safe(this);
+  folderChooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectDirectories,[safe](const juce::FileChooser& fc){if(safe==nullptr||!fc.getResult().isDirectory())return;auto* p=safe->refPreferences.getUserSettings();p->setValue("referenceFolder",fc.getResult().getFullPathName());p->setValue("fixedReferenceFolder",true);p->saveIfNeeded();safe->fixedRefFolder.setToggleState(true,juce::dontSendNotification);safe->selectRefFolder.setTooltip(fc.getResult().getFullPathName());});
+ };
  customName.setJustificationType(juce::Justification::centred);customName.setFont(juce::Font(juce::FontOptions(11.f)));
  customName.setText(processor.getCustomReference().name,juce::dontSendNotification);
  loadRef.onClick=[this]{
   if(refWorker)return;
-  refChooser=std::make_unique<juce::FileChooser>("Select reference audio",juce::File{},"*.wav;*.aif;*.aiff;*.flac");
+  auto* p=refPreferences.getUserSettings();juce::File initial;
+  if(p->getBoolValue("fixedReferenceFolder",false)){auto folder=p->getValue("referenceFolder");if(juce::File::isAbsolutePath(folder)){juce::File candidate(folder);if(candidate.isDirectory())initial=candidate;}}
+  refChooser=std::make_unique<juce::FileChooser>("Select reference audio",initial,"*.wav;*.aif;*.aiff;*.flac");
   juce::Component::SafePointer<DrumBusEditor> safe(this);
   refChooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& chooser){if(safe!=nullptr&&chooser.getResult().existsAsFile())safe->startReference(chooser.getResult());});
  };
@@ -148,7 +163,7 @@ void DrumBusEditor::resized(){
  auto place=[&](juce::Component& c,int id,int x,int y,int w,int h){auto p=panels[id];c.setBounds(p.getX()+x,p.getY()+y,w,h);};
  auto head=[&](juce::Component& c,int id){place(c,id,panels[id].getWidth()-55,8,45,25);};
  head(dsSection,1);head(mudButtons[0],6);head(enabled,0);head(reverbEnabled,2);head(compEnabled,3);head(sweetEnabled,4);head(powerEnabled,5);
- int w=panels[0].getWidth();place(referenceType,0,12,65,w-24,28);place(analyse,0,12,105,w-104,28);place(autoEqReset,0,w-86,105,74,28);place(loadRef,0,12,140,88,26);place(customName,0,106,140,w-118,26);
+ int w=panels[0].getWidth();place(referenceType,0,12,65,w-24,28);place(analyse,0,12,105,w-104,28);place(autoEqReset,0,w-86,105,74,28);place(loadRef,0,12,140,88,26);place(customName,0,106,140,w-118,26);place(fixedRefFolder,0,12,675,w-104,26);place(selectRefFolder,0,w-86,675,74,26);
  juce::Slider* eq[]={&depth,&blend,&tiltAmount,&matchOutput};
  for(int j=0;j<4;++j)place(*eq[j],0,12,360+j*75,w-24,32);
  w=panels[6].getWidth();place(mudButtons[1],6,10,43,w-20,25);place(mudButtons[2],6,10,75,w-20,25);
@@ -168,7 +183,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.53", {10,8,420,38},23.f);
+ label("LM18 - BALLPARK | V0.54", {10,8,420,38},23.f);
  const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE","1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
  auto at=[&](int id,int x,int y,int w,int h){return juce::Rectangle<int>(panels[id].getX()+x,panels[id].getY()+y,w,h);};
