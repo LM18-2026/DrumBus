@@ -5,11 +5,14 @@ public:
  explicit DrumBusEditor(DrumBusProcessor&);
  void paint(juce::Graphics&) override;
  void resized() override;
- ~DrumBusEditor() override {stopTimer();refChooser.reset();if(refWorker)refWorker->stopThread(-1);setLookAndFeel(nullptr);}
+ ~DrumBusEditor() override {stopTimer();folderChooser.reset();refChooser.reset();if(refWorker)refWorker->stopThread(-1);setLookAndFeel(nullptr);}
  bool isInterestedInFileDrag(const juce::StringArray& files) override {return files.size()==1&&juce::File(files[0]).hasFileExtension("wav;aif;aiff;flac");}
  void filesDropped(const juce::StringArray& files,int,int) override {if(isInterestedInFileDrag(files))startReference(juce::File(files[0]));}
 private:
- juce::TextButton loadRef{"LOAD REF"};
+ juce::TextButton loadRef{"LOAD REF"}, selectRefFolder{"FOLDER"};
+ juce::ToggleButton fixedRefFolder{"FIXED FOLDER"};
+ juce::ApplicationProperties refPreferences;
+ std::unique_ptr<juce::FileChooser> folderChooser;
  juce::Label customName;
  std::unique_ptr<juce::FileChooser> refChooser;
  struct RefWorker : juce::Thread {
