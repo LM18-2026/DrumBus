@@ -62,6 +62,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout DrumBusProcessor::params(){
  mudParam("mudRange","DeMudder Range",0,24,6,0.1f,1);
  mudParam("mudAttack","DeMudder Attack",0,300,20,0.1f,0.5f);
  mudParam("mudRelease","DeMudder Release",5,500,150,1,0.5f);
+ p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"wetLoCut",1},"Ambience Wet Lo Cut",juce::NormalisableRange<float>(0.f,500.f,1.f),0.f));
+ p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"wetHiCut",1},"Ambience Wet Hi Cut",juce::NormalisableRange<float>(1500.f,20000.f,1.f),20000.f));
+ p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"wetInvert",1},"Ambience Wet Polarity Invert",false));
  return {p.begin(),p.end()};
 }
 int DrumBusProcessor::bandForFrequency(double hz) const {
@@ -120,6 +123,12 @@ void DrumBusProcessor::prepareToPlay(double sr,int block){
  processed.setSize(2,juce::jmax(1,block));
  reverbBuffer.setSize(2,juce::jmax(1,block));
  reverb.prepare({sr,(juce::uint32)juce::jmax(1,block),2});
+ wetHP={};wetLP={};
+ for(auto* sm:{&wetHPHz,&wetLPHz,&wetHPMix,&wetLPMix,&wetPolarity})sm->reset(sr,0.03);
+ const float wh=state.getRawParameterValue("wetLoCut")->load(),wl=state.getRawParameterValue("wetHiCut")->load();
+ wetHPHz.setCurrentAndTargetValue(juce::jmax(1.f,wh));wetLPHz.setCurrentAndTargetValue(wl);
+ wetHPMix.setCurrentAndTargetValue(wh>0?1.f:0.f);wetLPMix.setCurrentAndTargetValue(wl<20000?1.f:0.f);
+ wetPolarity.setCurrentAndTargetValue(state.getRawParameterValue("wetInvert")->load()>0.5f?-1.f:1.f);
  reverbMix.reset(sr,0.03);
  reverbMix.setCurrentAndTargetValue(0.f);
  lastReverbLength=0.f;
@@ -286,12 +295,22 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
   juce::dsp::ProcessContextReplacing<float> wetContext(wetSubBlock);
   reverb.process(wetContext);
   const bool enabled=*state.getRawParameterValue("reverbEnable")>0.5f;
+  const float wh=state.getRawParameterValue("wetLoCut")->load(),wl=state.getRawParameterValue("wetHiCut")->load();
+  wetHPHz.setTargetValue(juce::jmax(1.f,wh));wetLPHz.setTargetValue(wl);
+  wetHPMix.setTargetValue(wh>0?1.f:0.f);wetLPMix.setTargetValue(wl<20000?1.f:0.f);
+  wetPolarity.setTargetValue(state.getRawParameterValue("wetInvert")->load()>0.5f?-1.f:1.f);
   reverbMix.setTargetValue(enabled?*state.getRawParameterValue("reverbMix")/100.f:0.f);
   for(int i=0;i<n;++i){
    const float w=reverbMix.getNextValue();
+   const double gh=std::tan(juce::MathConstants<double>::pi*juce::jmin((double)wetHPHz.getNextValue(),rate*0.46)/rate);
+   const double gl=std::tan(juce::MathConstants<double>::pi*juce::jmin((double)wetLPHz.getNextValue(),rate*0.46)/rate);
+   const double hm=wetHPMix.getNextValue(),lm=wetLPMix.getNextValue(),pol=wetPolarity.getNextValue();
    for(int c=0;c<2;++c){
     auto* dst=buffer.getWritePointer(c);
-    dst[i]+=(w*(reverbBuffer.getSample(c,i)-(activeAmbienceIR.load()>0?dst[i]:0.f)));
+    double wet=reverbBuffer.getSample(c,i);
+    const double hp=wetHP[c].run(wet,gh,1.4142135623730951,true);wet+=hm*(hp-wet);
+    const double lp=wetLP[c].run(wet,gl,1.4142135623730951,false);wet+=lm*(lp-wet);
+    dst[i]+=w*((float)(pol*wet)-(activeAmbienceIR.load()>0?dst[i]:0.f));
    }
   }
  }
