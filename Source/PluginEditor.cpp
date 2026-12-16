@@ -96,6 +96,11 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  tiltAmountAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"tiltDb",tiltAmount);
  tiltEnabledAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"tiltEnable",tiltEnabled);
  addAndMakeVisible(ambienceIR);
+ for(auto* sl:{&wetLoCut,&wetHiCut}){addAndMakeVisible(*sl);sl->setSliderStyle(juce::Slider::LinearHorizontal);sl->setTextBoxStyle(juce::Slider::TextBoxRight,false,62,24);sl->setNumDecimalPlacesToDisplay(0);sl->setTextValueSuffix(" Hz");}
+ wetLoA=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"wetLoCut",wetLoCut);
+ wetHiA=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"wetHiCut",wetHiCut);
+ initReset(wetLoCut,"wetLoCut");initReset(wetHiCut,"wetHiCut");
+ addAndMakeVisible(wetInvert);wetInvertA=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"wetInvert",wetInvert);
  ambienceIR.addItem("LexRoom1",1);ambienceIR.addItem("Not Near",2);ambienceIR.addItem("5 m",3);ambienceIR.addItem("15 m",4);
  ambienceIRAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.state,"ambienceIR",ambienceIR);
  reverbWetAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"reverbMix",reverbWet);
@@ -153,8 +158,8 @@ void DrumBusEditor::startReference(const juce::File& file){
  refWorker->startThread();
 }
 void DrumBusEditor::resized(){
- const int widths[]={280,300,175,220,180,220,280};
- const int total=1655;
+ const int widths[]={280,300,240,220,180,220,280};
+ const int total=1720;
  const bool e=processor.state.getRawParameterValue("deessEnd")->load()>0.5f,r=processor.state.getRawParameterValue("moduleOrder")->load()>0.5f;
  const bool m=processor.state.getRawParameterValue("mudEnd")->load()>0.5f;
  std::vector<int> order{0};if(!m)order.push_back(6);if(!e)order.push_back(1);order.push_back(r?3:2);order.push_back(r?2:3);order.push_back(4);order.push_back(5);if(m)order.push_back(6);if(e)order.push_back(1);
@@ -172,7 +177,11 @@ void DrumBusEditor::resized(){
  w=panels[1].getWidth();place(dsEnd,1,10,43,w-20,25);place(dsDual,1,10,75,w-20,25);
  for(int b=0;b<2;++b){int y=110+b*305;for(int j=0;j<6;++j)place(dsSliders[b][j],1,58,y+25+j*36,w-68,18);for(int j=0;j<3;++j)place(dsButtons[b][j],1,10+j*(w-20)/3,y+244,(w-26)/3,23);}
  auto knobs=[&](int id,std::initializer_list<juce::Slider*> list){int j=0;int n=(int)list.size();int top=82;int step=n==2?245:132;for(auto* k:list){k->setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);place(*k,id,24,top+j*step,panels[id].getWidth()-48,n==2?166:88);++j;}};
- knobs(2,{&reverbWet,&reverbLength});place(ambienceIR,2,10,570,panels[2].getWidth()-20,28);knobs(3,{&compInput,&compOutput,&compAttack,&compRelease});knobs(4,{&sweetBass,&sweetTreble});knobs(5,{&sweetFreq,&sweetGain,&sweetQ,&sweetSat});
+ for(auto* k:{&reverbWet,&reverbLength})k->setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);
+ place(reverbWet,2,24,82,panels[2].getWidth()-48,120);place(reverbLength,2,24,252,panels[2].getWidth()-48,120);
+ place(ambienceIR,2,10,410,panels[2].getWidth()-20,28);
+ place(wetLoCut,2,12,478,panels[2].getWidth()-24,24);place(wetHiCut,2,12,558,panels[2].getWidth()-24,24);
+ place(wetInvert,2,12,630,panels[2].getWidth()-24,26);knobs(3,{&compInput,&compOutput,&compAttack,&compRelease});knobs(4,{&sweetBass,&sweetTreble});knobs(5,{&sweetFreq,&sweetGain,&sweetQ,&sweetSat});
  w=panels[3].getWidth();place(compRatio,3,10,600,(w-28)/2,25);place(compMode,3,w/2+4,600,(w-28)/2,25);
  place(powerDelta,5,10,600,panels[5].getWidth()-20,25);place(powerCut,5,10,632,panels[5].getWidth()-20,25);
  pluginReset.setBounds(getWidth()-400,12,150,30);
@@ -183,7 +192,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.54", {10,8,420,38},23.f);
+ label("LM18 - BALLPARK | V0.55", {10,8,420,38},23.f);
  const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE","1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
  auto at=[&](int id,int x,int y,int w,int h){return juce::Rectangle<int>(panels[id].getX()+x,panels[id].getY()+y,w,h);};
@@ -220,7 +229,10 @@ void DrumBusEditor::paint(juce::Graphics& g){
  const char* dsNames[]={"Hz","Q","THR","RANGE","ATT","REL"};
  for(int b=0;b<2;++b){int y=110+b*305;label(b?"SIZZLE":"HARSHNESS",at(1,10,y,panels[1].getWidth()-20,20),14);for(int j=0;j<6;++j){label(dsNames[j],at(1,5,y+25+j*36,52,18),10);scale(dsSliders[b][j],false);}for(int c=0;c<2;++c){auto rr=at(1,25,y+273+c*10,panels[1].getWidth()-40,5);g.setColour(bg);g.fillRect(rr);g.setColour(cyan);g.fillRect(rr.withWidth((int)(rr.getWidth()*juce::jlimit(0.f,12.f,processor.deessGR[b][c].load())/12.f)));}}
  auto drawKnobs=[&](std::initializer_list<juce::Slider*> ks,std::initializer_list<const char*> ns){auto it=ns.begin();for(auto* k:ks){label(*it++,k->getBounds().translated(0,-32).withHeight(18));scale(*k,true);}};
- drawKnobs({&reverbWet,&reverbLength},{"DRY / WET","LENGTH"});drawKnobs({&compInput,&compOutput,&compAttack,&compRelease},{"INPUT","OUTPUT","ATTACK","RELEASE"});drawKnobs({&sweetBass,&sweetTreble},{"BASS","TREBLE"});drawKnobs({&sweetFreq,&sweetGain,&sweetQ,&sweetSat},{"FREQ","GAIN","Q","SAT"});
+ drawKnobs({&reverbWet,&reverbLength},{"DRY / WET","LENGTH"});
+ label("WET LO CUT",wetLoCut.getBounds().translated(0,-22).withHeight(18),11);
+ label("WET HI CUT",wetHiCut.getBounds().translated(0,-22).withHeight(18),11);
+ for(auto* sl:{&wetLoCut,&wetHiCut}){auto b=sl->getBounds();int x=b.getX()+8,w=b.getWidth()-sl->getTextBoxWidth()-24,y=b.getBottom();g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(10.f)));for(int i=0;i<=10;++i){int xx=x+w*i/10;g.drawVerticalLine(xx,(float)y,(float)y+(i%5==0?5:2));if(i%5==0){auto v=sl->proportionOfLengthToValue(i/10.0);auto t=v>=1000?juce::String(v/1000, v==1500||v==10750?2:0)+"k":juce::String((int)v);g.drawText(t,xx-20,y+5,40,12,juce::Justification::centred);}}}drawKnobs({&compInput,&compOutput,&compAttack,&compRelease},{"INPUT","OUTPUT","ATTACK","RELEASE"});drawKnobs({&sweetBass,&sweetTreble},{"BASS","TREBLE"});drawKnobs({&sweetFreq,&sweetGain,&sweetQ,&sweetSat},{"FREQ","GAIN","Q","SAT"});
  auto gr=at(3,12,640,panels[3].getWidth()-24,10);g.setColour(bg);g.fillRect(gr);g.setColour(cyan);g.fillRect(gr.withWidth((int)(gr.getWidth()*juce::jlimit(0.f,30.f,processor.compGrVuDb.load())/30.f)));label("GR "+juce::String(grNumericDisplayed,1)+" dB",gr.translated(0,12).withHeight(18));
  int mw=(getWidth()-380)/2;for(int i=0;i<2;++i){int x=10+i*mw,y=getHeight()-78;float vu=i?processor.outputVuDb.load():processor.inputVuDb.load(),peak=i?processor.outputPeakDb.load():processor.inputPeakDb.load(),rms=i?processor.outputRmsDb.load():processor.inputRmsDb.load();label(i?"OUTPUT":"INPUT",{x,y-18,mw-20,15});g.setColour(panel);g.fillRect(x,y,mw-20,14);g.setColour(cyan);g.fillRect(x,y,(int)((mw-20)*juce::jlimit(0.f,1.f,(vu+60)/60)),14);label("RMS "+juce::String(rms,1)+" dBFS | PEAK "+juce::String(peak,1)+" dBFS",{x,y+20,mw-20,22});}
  label("GLOBAL OUTPUT",{getWidth()-340,getHeight()-99,320,15});scale(globalOutput,false);
