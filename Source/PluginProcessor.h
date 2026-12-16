@@ -111,6 +111,8 @@ private:
  std::array<std::array<DeessState,2>,2> deess{};
  void processDeess(juce::AudioBuffer<float>&,int);
  struct MudStage {double low=0,band=0; double run(double x,double g,double k,bool hp){double v=(band+g*(x-low))/(1+g*(g+k)),l=low+g*v;band=2*v-band;low=2*l-low;return hp?x-k*v-l:l;}};
+ std::array<MudStage,2> wetHP{},wetLP{};
+ juce::SmoothedValue<float> wetHPHz,wetLPHz,wetHPMix,wetLPMix,wetPolarity;
  struct MudChannel {std::array<MudStage,4> filter{};double power=0,rest=0,gain=0;};
  std::array<MudChannel,2> mud{};
  double mudMix=0;
