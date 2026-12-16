@@ -104,7 +104,10 @@ private:
  juce::ToggleButton globalBypass{"BYPASS"};
  std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> matchOutputAttachment,globalOutputAttachment;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> globalBypassAttachment;
- NumericSlider blend,depth,tiltAmount,reverbWet,reverbLength;
+ NumericSlider blend,depth,tiltAmount,reverbWet,reverbLength,wetLoCut,wetHiCut;
+ juce::ToggleButton wetInvert{"POLARITY"};
+ std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> wetLoA,wetHiA;
+ std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> wetInvertA;
  juce::ToggleButton reverbEnabled{"ON"},compEnabled{"ON"};
  NumericSlider compInput,compOutput,compAttack,compRelease;
  juce::ComboBox compRatio,compMode,referenceType,ambienceIR;
