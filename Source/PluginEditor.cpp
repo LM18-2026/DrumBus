@@ -99,7 +99,7 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  for(auto* sl:{&wetLoCut,&wetHiCut}){addAndMakeVisible(*sl);sl->setSliderStyle(juce::Slider::LinearHorizontal);sl->setTextBoxStyle(juce::Slider::TextBoxRight,false,62,24);sl->setNumDecimalPlacesToDisplay(0);sl->setTextValueSuffix(" Hz");}
  wetLoA=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"wetLoCut",wetLoCut);
  wetHiA=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"wetHiCut",wetHiCut);
- initReset(wetLoCut,"wetLoCut");initReset(wetHiCut,"wetHiCut");
+
  addAndMakeVisible(wetInvert);wetInvertA=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"wetInvert",wetInvert);
  ambienceIR.addItem("LexRoom1",1);ambienceIR.addItem("Not Near",2);ambienceIR.addItem("5 m",3);ambienceIR.addItem("15 m",4);
  ambienceIRAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.state,"ambienceIR",ambienceIR);
@@ -116,6 +116,7 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  enableAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"enable",enabled);
  processor.getEqResponse(responseCurve);
  const auto initReset=[&](NumericSlider& slider,const char* id){if(auto* p=processor.state.getParameter(id))slider.resetValue=p->convertFrom0to1(p->getDefaultValue());slider.addMouseListener(&slider,true);};
+ initReset(wetLoCut,"wetLoCut");initReset(wetHiCut,"wetHiCut");
  initReset(matchOutput,"matchOutput");initReset(globalOutput,"globalOutput");initReset(blend,"blend");initReset(depth,"strength");initReset(tiltAmount,"tiltDb");initReset(reverbWet,"reverbMix");initReset(reverbLength,"reverbLength");initReset(compInput,"compInput");initReset(compOutput,"compOutput");initReset(compAttack,"compAttack");initReset(compRelease,"compRelease");initReset(sweetBass,"sweetBass");initReset(sweetTreble,"sweetTreble");initReset(sweetFreq,"sweetFreq");initReset(sweetGain,"sweetGain");initReset(sweetQ,"sweetQ");initReset(sweetSat,"sweetSat");
  const char* ids[]={"Freq","Q","Sens","Range","Attack","Release"};
  const char* suffix[]={" Hz",""," dB"," dB"," ms"," ms"};
