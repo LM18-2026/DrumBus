@@ -19,8 +19,17 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  for(int i=0;i<4;++i){
   addAndMakeVisible(insertSelect[i]);addAndMakeVisible(insertRemove[i]);addAndMakeVisible(insertBypass[i]);
   insertSelect[i].setButtonText("EMPTY");insertRemove[i].setButtonText("X");insertBypass[i].setButtonText("BYP");
+  addAndMakeVisible(insertEdit[i]);addAndMakeVisible(insertUp[i]);
+  insertEdit[i].setButtonText("EDIT");insertUp[i].setButtonText("UP");
+  insertEdit[i].onClick=[this,i]{openInsertEditor(i);};
+  insertUp[i].onClick=[this,i]{
+   if(i==0)return;
+   insertWindows[i].reset();insertWindows[i-1].reset();
+   {juce::ScopedLock lock(processor.insertLock);std::swap(processor.inserts[i],processor.inserts[i-1]);}
+   refreshInsertControls();
+  };
   insertSelect[i].onClick=[this,i]{chooseInsert(i);};
-  insertRemove[i].onClick=[this,i]{processor.removeInsert(i);refreshInsertControls();};
+  insertRemove[i].onClick=[this,i]{insertWindows[i].reset();processor.removeInsert(i);refreshInsertControls();};
   insertBypass[i].onClick=[this,i]{juce::ScopedLock lock(processor.insertLock);processor.inserts[i].bypass=insertBypass[i].getToggleState();};
  }
 
@@ -201,7 +210,9 @@ void DrumBusEditor::resized(){
  for(int i=0;i<4;++i){
   const int y=100+i*70;
   place(insertSelect[i],3,10,y,panels[3].getWidth()-20,28);
-  place(insertBypass[i],3,10,y+30,70,25);
+  place(insertBypass[i],3,10,y+30,48,25);
+  place(insertEdit[i],3,60,y+30,48,25);
+  place(insertUp[i],3,110,y+30,40,25);
   place(insertRemove[i],3,panels[3].getWidth()-45,y+30,35,25);
  }
  refreshInsertControls();
@@ -264,6 +275,7 @@ void DrumBusEditor::refreshInsertControls(){
  juce::ScopedLock lock(processor.insertLock);
  for(int i=0;i<4;++i){
   auto& slot=processor.inserts[i];
+  insertEdit[i].setVisible(mode);insertUp[i].setVisible(mode);insertUp[i].setEnabled(i>0);insertEdit[i].setEnabled(slot.instance!=nullptr);
   insertSelect[i].setVisible(mode);insertRemove[i].setVisible(mode);insertBypass[i].setVisible(mode);
   insertSelect[i].setButtonText(slot.instance?slot.description.name:"EMPTY");
   insertBypass[i].setToggleState(slot.bypass,juce::dontSendNotification);
@@ -278,7 +290,18 @@ void DrumBusEditor::chooseInsert(int index){
  menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&insertSelect[index]),[safe,found,index](int choice){
   if(safe==nullptr||choice<=0||choice>found.size())return;
   juce::String error;
+  safe->insertWindows[index].reset();
   if(!safe->processor.loadInsert(index,found[choice-1],error))juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"VST3",error);
   safe->refreshInsertControls();
  });
+}
+
+void DrumBusEditor::openInsertEditor(int index){
+ if(insertWindows[index]){insertWindows[index]->setVisible(true);insertWindows[index]->toFront(true);return;}
+ juce::AudioPluginInstance* instance=nullptr;
+ {juce::ScopedLock lock(processor.insertLock);instance=processor.inserts[index].instance.get();}
+ if(!instance)return;
+ auto* editor=instance->createEditorIfNeeded();
+ if(!editor)return;
+ insertWindows[index]=std::make_unique<InsertWindow>(instance->getName(),editor);
 }
