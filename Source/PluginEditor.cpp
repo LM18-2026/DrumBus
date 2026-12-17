@@ -224,7 +224,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.56.4", {10,8,420,38},23.f);
+ label("LM18 - BALLPARK | V0.57", {10,8,420,38},23.f);
  const bool vstMode=processor.state.getRawParameterValue("insertMode")->load()>0.5f;
  const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE",vstMode?"VST INSERTS":"1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
@@ -296,8 +296,9 @@ void DrumBusEditor::refreshInsertControls(){
 namespace {
 class InsertPicker : public juce::Component, private juce::ListBoxModel {
 public:
- InsertPicker(juce::Array<juce::PluginDescription> files,std::function<void(juce::PluginDescription)> callback):all(std::move(files)),selected(std::move(callback)){
-  addAndMakeVisible(search);addAndMakeVisible(list);addAndMakeVisible(load);
+ InsertPicker(juce::Array<juce::PluginDescription> files,std::function<void(juce::PluginDescription)> callback,std::function<void()> rescanCallback):all(std::move(files)),selected(std::move(callback)){
+  addAndMakeVisible(search);addAndMakeVisible(list);addAndMakeVisible(load);addAndMakeVisible(rescan);
+  rescan.setButtonText("RESCAN");rescan.onClick=[this,rescanCallback]{if(auto* w=findParentComponentOfClass<juce::DialogWindow>())w->exitModalState(0);juce::MessageManager::callAsync(rescanCallback);};
   search.setTextToShowWhenEmpty("Search VST3 effects...",juce::Colours::grey);
   search.onTextChange=[this]{filter();};
   search.onReturnKey=[this]{choose(list.getSelectedRow());};
@@ -306,13 +307,13 @@ public:
   filter();setSize(540,480);
  }
  ~InsertPicker() override {list.setModel(nullptr);}
- void resized() override {auto b=getLocalBounds().reduced(10);search.setBounds(b.removeFromTop(30));b.removeFromTop(8);load.setBounds(b.removeFromBottom(30));b.removeFromBottom(8);list.setBounds(b);}
+ void resized() override {auto b=getLocalBounds().reduced(10);search.setBounds(b.removeFromTop(30));b.removeFromTop(8);auto bottom=b.removeFromBottom(30);rescan.setBounds(bottom.removeFromRight(110));bottom.removeFromRight(8);load.setBounds(bottom);b.removeFromBottom(8);list.setBounds(b);}
 private:
  juce::Array<juce::PluginDescription> all,visible;
  std::function<void(juce::PluginDescription)> selected;
  juce::TextEditor search;
  juce::ListBox list;
- juce::TextButton load;
+ juce::TextButton load,rescan;
  void filter(){
   visible.clear();auto q=search.getText().trim();
   for(auto& f:all)if((f.name+" "+f.manufacturerName).containsIgnoreCase(q)||q.isEmpty())visible.add(f);
@@ -347,7 +348,7 @@ void DrumBusEditor::chooseInsert(int index){
  if(!format)return;
  auto cache=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("LM18/BALLPARK/VST3-cache.xml");
  juce::Component::SafePointer<DrumBusEditor> safe(this);
- auto show=[safe,index](juce::Array<juce::PluginDescription> found){
+ auto show=[safe,index,cache](juce::Array<juce::PluginDescription> found){
   if(safe==nullptr)return;
   struct Sorter {int compareElements(const juce::PluginDescription& a,const juce::PluginDescription& b)const{return a.name.compareIgnoreCase(b.name);}} sorter;
   found.sort(sorter);
@@ -358,7 +359,7 @@ void DrumBusEditor::chooseInsert(int index){
    safe->refreshInsertControls();
   };
   juce::DialogWindow::LaunchOptions options;
-  options.content.setOwned(new InsertPicker(std::move(found),callback));
+  options.content.setOwned(new InsertPicker(std::move(found),callback,[safe,index,cache]{if(safe!=nullptr){cache.deleteFile();safe->chooseInsert(index);}}));
   options.dialogTitle="Select VST3 effect";options.dialogBackgroundColour=juce::Colour(0xff1a2532);
   options.componentToCentreAround=safe.getComponent();options.escapeKeyTriggersCloseButton=true;options.useNativeTitleBar=true;options.resizable=true;
   options.launchAsync();
@@ -368,7 +369,7 @@ void DrumBusEditor::chooseInsert(int index){
   for(auto* e:xml->getChildIterator()){juce::PluginDescription d;if(d.loadFromXml(*e)&&!d.isInstrument)found.add(d);}
   if(!found.isEmpty()){show(found);return;}
  }
- auto scanner=juce::File::getSpecialLocation(juce::File::currentExecutableFile).getSiblingFile("BallparkScanner.exe");
+ auto scanner=juce::File::getSpecialLocation(juce::File::currentApplicationFile).getSiblingFile("BallparkScanner.exe");
  if(!scanner.existsAsFile()){juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"VST3","Scanner executable missing: "+scanner.getFullPathName());return;}
  auto paths=format->getDefaultLocationsToSearch();
  juce::Thread::launch([paths,scanner,cache,show]{
