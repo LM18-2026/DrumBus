@@ -8,4 +8,4 @@ juce_add_plugin(DrumBus COMPANY_NAME LM18 BUNDLE_ID com.lm18.drumbus PLUGIN_MANU
 juce_add_binary_data(DrumBusReference SOURCES REFNoise1.wav LexRoom1.wav LM18_Distance_V2_01_Not_Near.wav LM18_Distance_V2_02_5m.wav LM18_Distance_V2_03_15m.wav)
 target_sources(DrumBus PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_link_libraries(DrumBus PRIVATE DrumBusReference juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
-target_compile_definitions(DrumBus PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_compile_definitions(DrumBus PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_PLUGINHOST_VST3=1)
