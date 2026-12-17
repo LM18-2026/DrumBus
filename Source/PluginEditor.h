@@ -76,6 +76,7 @@ private:
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerDeltaA,powerCutA;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAttachment;
  void timerCallback() override {
+  refreshInsertControls();
   bool e=processor.state.getRawParameterValue("deessEnd")->load()>0.5f, r=processor.state.getRawParameterValue("moduleOrder")->load()>0.5f;
   bool m=processor.state.getRawParameterValue("mudEnd")->load()>0.5f;
   if(e!=lastEnd||r!=lastReverse||m!=lastMudEnd){lastEnd=e;lastReverse=r;lastMudEnd=m;resized();}
@@ -113,6 +114,13 @@ private:
  juce::ComboBox compRatio,compMode,referenceType,ambienceIR;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ambienceIRAttachment;
  juce::TextButton moduleOrder{"AMBIENCE > 1176"};
+ juce::ToggleButton insertMode{"VST INSERTS"};
+ std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> insertModeAttachment;
+ std::array<juce::TextButton,4> insertSelect,insertRemove;
+ std::array<juce::ToggleButton,4> insertBypass;
+ void refreshInsertControls();
+ void chooseInsert(int index);
+
  juce::TextButton meterReset{"RESET"};
  juce::ToggleButton sweetEnabled{"ON"};
  NumericSlider sweetBass,sweetTreble,sweetFreq,sweetGain,sweetQ,sweetSat;
