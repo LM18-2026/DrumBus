@@ -14,6 +14,16 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  globalOutputAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"globalOutput",globalOutput);
  globalBypassAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"globalBypass",globalBypass);
  addAndMakeVisible(moduleOrder);
+ addAndMakeVisible(insertMode);
+ insertModeAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"insertMode",insertMode);
+ for(int i=0;i<4;++i){
+  addAndMakeVisible(insertSelect[i]);addAndMakeVisible(insertRemove[i]);addAndMakeVisible(insertBypass[i]);
+  insertSelect[i].setButtonText("EMPTY");insertRemove[i].setButtonText("X");insertBypass[i].setButtonText("BYP");
+  insertSelect[i].onClick=[this,i]{chooseInsert(i);};
+  insertRemove[i].onClick=[this,i]{processor.removeInsert(i);refreshInsertControls();};
+  insertBypass[i].onClick=[this,i]{juce::ScopedLock lock(processor.insertLock);processor.inserts[i].bypass=insertBypass[i].getToggleState();};
+ }
+
  moduleOrder.onClick=[this]{if(auto* p=processor.state.getParameter("moduleOrder")){p->beginChangeGesture();p->setValueNotifyingHost(p->getValue()>0.5f?0.f:1.f);p->endChangeGesture();}};
  addAndMakeVisible(loadRef);addAndMakeVisible(customName);
  addAndMakeVisible(fixedRefFolder);addAndMakeVisible(selectRefFolder);
@@ -187,6 +197,15 @@ void DrumBusEditor::resized(){
  place(powerDelta,5,10,600,panels[5].getWidth()-20,25);place(powerCut,5,10,632,panels[5].getWidth()-20,25);
  pluginReset.setBounds(getWidth()-400,12,150,30);
  moduleOrder.setBounds(getWidth()-240,12,230,30);
+ place(insertMode,3,10,48,panels[3].getWidth()-20,26);
+ for(int i=0;i<4;++i){
+  const int y=100+i*70;
+  place(insertSelect[i],3,10,y,panels[3].getWidth()-20,28);
+  place(insertBypass[i],3,10,y+30,70,25);
+  place(insertRemove[i],3,panels[3].getWidth()-45,y+30,35,25);
+ }
+ refreshInsertControls();
+
  globalOutput.setBounds(getWidth()-340,getHeight()-82,320,25);globalBypass.setBounds(getWidth()-340,getHeight()-40,100,26);rmsMatch.setBounds(getWidth()-232,getHeight()-40,100,26);meterReset.setBounds(getWidth()-124,getHeight()-40,104,26);
 }
 void DrumBusEditor::paint(juce::Graphics& g){
@@ -237,4 +256,29 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto gr=at(3,12,640,panels[3].getWidth()-24,10);g.setColour(bg);g.fillRect(gr);g.setColour(cyan);g.fillRect(gr.withWidth((int)(gr.getWidth()*juce::jlimit(0.f,30.f,processor.compGrVuDb.load())/30.f)));label("GR "+juce::String(grNumericDisplayed,1)+" dB",gr.translated(0,12).withHeight(18));
  int mw=(getWidth()-380)/2;for(int i=0;i<2;++i){int x=10+i*mw,y=getHeight()-78;float vu=i?processor.outputVuDb.load():processor.inputVuDb.load(),peak=i?processor.outputPeakDb.load():processor.inputPeakDb.load(),rms=i?processor.outputRmsDb.load():processor.inputRmsDb.load();label(i?"OUTPUT":"INPUT",{x,y-18,mw-20,15});g.setColour(panel);g.fillRect(x,y,mw-20,14);g.setColour(cyan);g.fillRect(x,y,(int)((mw-20)*juce::jlimit(0.f,1.f,(vu+60)/60)),14);label("RMS "+juce::String(rms,1)+" dBFS | PEAK "+juce::String(peak,1)+" dBFS",{x,y+20,mw-20,22});}
  label("GLOBAL OUTPUT",{getWidth()-340,getHeight()-99,320,15});scale(globalOutput,false);
+}
+
+void DrumBusEditor::refreshInsertControls(){
+ const bool mode=processor.state.getRawParameterValue("insertMode")->load()>0.5f;
+ for(auto* c:std::array<juce::Component*,6>{&compInput,&compOutput,&compAttack,&compRelease,&compRatio,&compMode})c->setVisible(!mode);
+ juce::ScopedLock lock(processor.insertLock);
+ for(int i=0;i<4;++i){
+  auto& slot=processor.inserts[i];
+  insertSelect[i].setVisible(mode);insertRemove[i].setVisible(mode);insertBypass[i].setVisible(mode);
+  insertSelect[i].setButtonText(slot.instance?slot.description.name:"EMPTY");
+  insertBypass[i].setToggleState(slot.bypass,juce::dontSendNotification);
+ }
+}
+void DrumBusEditor::chooseInsert(int index){
+ auto found=processor.scanInserts();
+ juce::PopupMenu menu;
+ for(int i=0;i<found.size();++i)menu.addItem(i+1,found[i].name+" / "+found[i].manufacturerName);
+ if(found.isEmpty())menu.addItem(1,"No compatible VST3 effects",false);
+ juce::Component::SafePointer<DrumBusEditor> safe(this);
+ menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&insertSelect[index]),[safe,found,index](int choice){
+  if(safe==nullptr||choice<=0||choice>found.size())return;
+  juce::String error;
+  if(!safe->processor.loadInsert(index,found[choice-1],error))juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"VST3",error);
+  safe->refreshInsertControls();
+ });
 }
