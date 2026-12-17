@@ -40,6 +40,10 @@ public:
  juce::MidiBuffer insertMidi;
  int insertBlockSize=0;
  void processInserts(juce::AudioBuffer<float>& buffer);
+ juce::Array<juce::PluginDescription> scanInserts();
+ bool loadInsert(int index,const juce::PluginDescription& description,juce::String& error);
+ void removeInsert(int index);
+
 
  std::array<std::array<std::atomic<float>,2>,2> deessGR{};
  std::array<std::atomic<float>,2> mudGR{};
