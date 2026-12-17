@@ -224,7 +224,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.57", {10,8,420,38},23.f);
+ label("LM18 - BALLPARK | V0.57.1", {10,8,420,38},23.f);
  const bool vstMode=processor.state.getRawParameterValue("insertMode")->load()>0.5f;
  const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE",vstMode?"VST INSERTS":"1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
@@ -377,18 +377,23 @@ void DrumBusEditor::chooseInsert(int index){
   for(int i=0;i<paths.getNumPaths();++i)collectVst3Files(paths[i],files);
   juce::Array<juce::PluginDescription> found;
   juce::XmlElement database("VST3_CACHE");
+  cache.getParentDirectory().createDirectory();
+  auto log=cache.getSiblingFile("VST3-scan.log");
+  log.replaceWithText("BALLPARK scan\n");
   for(auto& file:files){
+   log.appendText("START "+file.getFullPathName()+"\n");
    auto temp=juce::File::createTempFile(".xml");
    juce::ChildProcess child;
    juce::StringArray args{scanner.getFullPathName(),file.getFullPathName(),temp.getFullPathName()};
    if(child.start(args,0)){
-    if(!child.waitForProcessToFinish(20000))child.kill();
+    if(!child.waitForProcessToFinish(20000)){child.kill();log.appendText("TIMEOUT\n");}
     else if(child.getExitCode()==0){
      if(auto xml=juce::XmlDocument::parse(temp)){
       for(auto* e:xml->getChildIterator()){juce::PluginDescription d;if(d.loadFromXml(*e)&&!d.isInstrument){found.add(d);database.addChildElement(d.createXml().release());}}
      }
     }
    }
+   log.appendText("END exit="+juce::String((int)child.getExitCode())+"\n");
    temp.deleteFile();
   }
   cache.getParentDirectory().createDirectory();database.writeTo(cache);
