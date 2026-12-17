@@ -196,7 +196,7 @@ void DrumBusEditor::resized(){
  place(mudButtons[3],6,10,590,(w-28)/2,25);place(mudButtons[4],6,w/2+4,590,(w-28)/2,25);
  w=panels[1].getWidth();place(dsEnd,1,10,43,w-20,25);place(dsDual,1,10,75,w-20,25);
  for(int b=0;b<2;++b){int y=110+b*305;for(int j=0;j<6;++j)place(dsSliders[b][j],1,58,y+25+j*36,w-68,18);for(int j=0;j<3;++j)place(dsButtons[b][j],1,10+j*(w-20)/3,y+244,(w-26)/3,23);}
- auto knobs=[&](int id,std::initializer_list<juce::Slider*> list){int j=0;int n=(int)list.size();int top=82;int step=n==2?245:132;for(auto* k:list){k->setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);place(*k,id,24,top+j*step,panels[id].getWidth()-48,n==2?166:88);++j;}};
+ auto knobs=[&](int id,std::initializer_list<juce::Slider*> list){int j=0;int n=(int)list.size();int top=id==3?102:82;int step=n==2?245:(id==3?125:132);for(auto* k:list){k->setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);place(*k,id,24,top+j*step,panels[id].getWidth()-48,n==2?166:88);++j;}};
  for(auto* k:{&reverbWet,&reverbLength})k->setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);
  place(reverbWet,2,24,82,panels[2].getWidth()-48,120);place(reverbLength,2,24,252,panels[2].getWidth()-48,120);
  place(ambienceIR,2,10,410,panels[2].getWidth()-20,28);
@@ -206,14 +206,15 @@ void DrumBusEditor::resized(){
  place(powerDelta,5,10,600,panels[5].getWidth()-20,25);place(powerCut,5,10,632,panels[5].getWidth()-20,25);
  pluginReset.setBounds(getWidth()-400,12,150,30);
  moduleOrder.setBounds(getWidth()-240,12,230,30);
- place(insertMode,3,10,48,panels[3].getWidth()-20,26);
+ place(insertMode,3,10,40,panels[3].getWidth()-20,24);
  for(int i=0;i<4;++i){
   const int y=100+i*70;
   place(insertSelect[i],3,10,y,panels[3].getWidth()-20,28);
-  place(insertBypass[i],3,10,y+30,48,25);
-  place(insertEdit[i],3,60,y+30,48,25);
-  place(insertUp[i],3,110,y+30,40,25);
-  place(insertRemove[i],3,panels[3].getWidth()-45,y+30,35,25);
+  const int cell=(panels[3].getWidth()-20)/4;
+  place(insertBypass[i],3,10,y+30,cell-3,25);
+  place(insertEdit[i],3,10+cell,y+30,cell-3,25);
+  place(insertUp[i],3,10+2*cell,y+30,cell-3,25);
+  place(insertRemove[i],3,10+3*cell,y+30,cell-3,25);
  }
  refreshInsertControls();
 
@@ -223,8 +224,9 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.55", {10,8,420,38},23.f);
- const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE","1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
+ label("LM18 - BALLPARK | V0.56", {10,8,420,38},23.f);
+ const bool vstMode=processor.state.getRawParameterValue("insertMode")->load()>0.5f;
+ const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE",vstMode?"VST INSERTS":"1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
  auto at=[&](int id,int x,int y,int w,int h){return juce::Rectangle<int>(panels[id].getX()+x,panels[id].getY()+y,w,h);};
  auto fmt=[](double v){return juce::String(v,std::abs(v)<1&&v!=0?2:std::abs(v)<10&&v!=std::round(v)?1:0);};
@@ -263,8 +265,9 @@ void DrumBusEditor::paint(juce::Graphics& g){
  drawKnobs({&reverbWet,&reverbLength},{"DRY / WET","LENGTH"});
  label("WET LO CUT",wetLoCut.getBounds().translated(0,-22).withHeight(18),11);
  label("WET HI CUT",wetHiCut.getBounds().translated(0,-22).withHeight(18),11);
- for(auto* sl:{&wetLoCut,&wetHiCut}){auto b=sl->getBounds();int x=b.getX()+8,w=b.getWidth()-sl->getTextBoxWidth()-24,y=b.getBottom();g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(10.f)));for(int i=0;i<=10;++i){int xx=x+w*i/10;g.drawVerticalLine(xx,(float)y,(float)y+(i%5==0?5:2));if(i%5==0){auto v=sl->proportionOfLengthToValue(i/10.0);auto t=v>=1000?juce::String(v/1000, v==1500||v==10750?2:0)+"k":juce::String((int)v);g.drawText(t,xx-20,y+5,40,12,juce::Justification::centred);}}}drawKnobs({&compInput,&compOutput,&compAttack,&compRelease},{"INPUT","OUTPUT","ATTACK","RELEASE"});drawKnobs({&sweetBass,&sweetTreble},{"BASS","TREBLE"});drawKnobs({&sweetFreq,&sweetGain,&sweetQ,&sweetSat},{"FREQ","GAIN","Q","SAT"});
- auto gr=at(3,12,640,panels[3].getWidth()-24,10);g.setColour(bg);g.fillRect(gr);g.setColour(cyan);g.fillRect(gr.withWidth((int)(gr.getWidth()*juce::jlimit(0.f,30.f,processor.compGrVuDb.load())/30.f)));label("GR "+juce::String(grNumericDisplayed,1)+" dB",gr.translated(0,12).withHeight(18));
+ for(auto* sl:{&wetLoCut,&wetHiCut}){auto b=sl->getBounds();int x=b.getX()+8,w=b.getWidth()-sl->getTextBoxWidth()-24,y=b.getBottom();g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(10.f)));for(int i=0;i<=10;++i){int xx=x+w*i/10;g.drawVerticalLine(xx,(float)y,(float)y+(i%5==0?5:2));if(i%5==0){auto v=sl->proportionOfLengthToValue(i/10.0);auto t=v>=1000?juce::String(v/1000, v==1500||v==10750?2:0)+"k":juce::String((int)v);g.drawText(t,xx-20,y+5,40,12,juce::Justification::centred);}}}if(!vstMode)drawKnobs({&compInput,&compOutput,&compAttack,&compRelease},{"INPUT","OUTPUT","ATTACK","RELEASE"});drawKnobs({&sweetBass,&sweetTreble},{"BASS","TREBLE"});drawKnobs({&sweetFreq,&sweetGain,&sweetQ,&sweetSat},{"FREQ","GAIN","Q","SAT"});
+ if(!vstMode){auto gr=at(3,12,640,panels[3].getWidth()-24,10);g.setColour(bg);g.fillRect(gr);g.setColour(cyan);g.fillRect(gr.withWidth((int)(gr.getWidth()*juce::jlimit(0.f,30.f,processor.compGrVuDb.load())/30.f)));label("GR "+juce::String(grNumericDisplayed,1)+" dB",gr.translated(0,12).withHeight(18));}
+ else label("LATENCY "+juce::String(processor.getLatencySamples())+" samples",at(3,10,410,panels[3].getWidth()-20,24));
  int mw=(getWidth()-380)/2;for(int i=0;i<2;++i){int x=10+i*mw,y=getHeight()-78;float vu=i?processor.outputVuDb.load():processor.inputVuDb.load(),peak=i?processor.outputPeakDb.load():processor.inputPeakDb.load(),rms=i?processor.outputRmsDb.load():processor.inputRmsDb.load();label(i?"OUTPUT":"INPUT",{x,y-18,mw-20,15});g.setColour(panel);g.fillRect(x,y,mw-20,14);g.setColour(cyan);g.fillRect(x,y,(int)((mw-20)*juce::jlimit(0.f,1.f,(vu+60)/60)),14);label("RMS "+juce::String(rms,1)+" dBFS | PEAK "+juce::String(peak,1)+" dBFS",{x,y+20,mw-20,22});}
  label("GLOBAL OUTPUT",{getWidth()-340,getHeight()-99,320,15});scale(globalOutput,false);
 }
