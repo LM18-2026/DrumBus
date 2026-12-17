@@ -5,7 +5,7 @@ public:
  explicit DrumBusEditor(DrumBusProcessor&);
  void paint(juce::Graphics&) override;
  void resized() override;
- ~DrumBusEditor() override {stopTimer();folderChooser.reset();refChooser.reset();if(refWorker)refWorker->stopThread(-1);setLookAndFeel(nullptr);}
+ ~DrumBusEditor() override {stopTimer();for(auto& w:insertWindows)w.reset();folderChooser.reset();refChooser.reset();if(refWorker)refWorker->stopThread(-1);setLookAndFeel(nullptr);}
  bool isInterestedInFileDrag(const juce::StringArray& files) override {return files.size()==1&&juce::File(files[0]).hasFileExtension("wav;aif;aiff;flac");}
  void filesDropped(const juce::StringArray& files,int,int) override {if(isInterestedInFileDrag(files))startReference(juce::File(files[0]));}
 private:
@@ -120,6 +120,16 @@ private:
  std::array<juce::ToggleButton,4> insertBypass;
  void refreshInsertControls();
  void chooseInsert(int index);
+ struct InsertWindow : juce::DocumentWindow {
+  InsertWindow(juce::String name,juce::AudioProcessorEditor* editor):juce::DocumentWindow(name,juce::Colours::darkgrey,juce::DocumentWindow::closeButton){
+   setUsingNativeTitleBar(true);setContentOwned(editor,true);setResizable(editor->isResizable(),false);centreWithSize(getWidth(),getHeight());setVisible(true);
+  }
+  void closeButtonPressed() override {setVisible(false);}
+ };
+ std::array<std::unique_ptr<InsertWindow>,4> insertWindows;
+ std::array<juce::TextButton,4> insertEdit,insertUp;
+ void openInsertEditor(int index);
+
 
  juce::TextButton meterReset{"RESET"};
  juce::ToggleButton sweetEnabled{"ON"};
