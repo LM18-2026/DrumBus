@@ -545,6 +545,7 @@ void DrumBusProcessor::loadScaledReverb(float amount,int ir){
   juce::dsp::Convolution::Trim::no,juce::dsp::Convolution::Normalise::no);
 }
 void DrumBusProcessor::timerCallback(){
+ restoreInserts();
  if(autoEqResetRequested.load())return;
  if(autoGainStatus.load()==2){
  if(auto* p=state.getParameter("globalOutput")){
@@ -756,6 +757,23 @@ void DrumBusProcessor::getStateInformation(juce::MemoryBlock& out){
    for(int b=0;b<bands;++b)
     eqState->setAttribute("band"+juce::String(b),(double)savedMatchGains[(size_t)b]);
  }
+ while(auto* old=xml->getChildByName("VST_INSERTS"))xml->removeChildElement(old,true);
+ {
+  juce::ScopedLock pendingLock(insertRestoreLock);
+  if(pendingInsertRestore)xml->addChildElement(new juce::XmlElement(*pendingInsertRestore));
+  else {
+   auto* chain=xml->createNewChildElement("VST_INSERTS");
+   juce::ScopedLock lock(insertLock);
+   for(int i=0;i<4;++i){
+    auto& slot=inserts[i];if(!slot.instance)continue;
+    auto* entry=chain->createNewChildElement("SLOT");
+    entry->setAttribute("index",i);entry->setAttribute("bypass",slot.bypass);
+    entry->addChildElement(slot.description.createXml().release());
+    juce::MemoryBlock data;slot.instance->getStateInformation(data);
+    entry->setAttribute("state",data.toBase64Encoding());
+   }
+  }
+ }
  copyXmlToBinary(*xml,out);
 }
 void DrumBusProcessor::setStateInformation(const void* d,int n){
@@ -764,7 +782,11 @@ void DrumBusProcessor::setStateInformation(const void* d,int n){
  auto restoredState=juce::ValueTree::fromXml(*xml);
  bool hasPower=false; float oldSweet=0.f;
  for(int i=0;i<restoredState.getNumChildren();++i){auto child=restoredState.getChild(i);if(child.getProperty("id").toString()=="powerEnable")hasPower=true;if(child.getProperty("id").toString()=="sweetEnable")oldSweet=(float)child.getProperty("value");}
- for(int i=restoredState.getNumChildren()-1;i>=0;--i){auto child=restoredState.getChild(i);if(child.hasType("MATCH_EQ_SNAPSHOT")||child.hasType("CUSTOM_REFERENCE"))restoredState.removeChild(i,nullptr);else if(child.getProperty("id").toString()=="listen")child.setProperty("value",0.f,nullptr);}
+ for(int i=restoredState.getNumChildren()-1;i>=0;--i){auto child=restoredState.getChild(i);if(child.hasType("MATCH_EQ_SNAPSHOT")||child.hasType("CUSTOM_REFERENCE")||child.hasType("VST_INSERTS"))restoredState.removeChild(i,nullptr);else if(child.getProperty("id").toString()=="listen")child.setProperty("value",0.f,nullptr);}
+ {juce::ScopedLock lock(insertRestoreLock);
+  if(auto* chain=xml->getChildByName("VST_INSERTS"))pendingInsertRestore=std::make_unique<juce::XmlElement>(*chain);
+  else pendingInsertRestore=std::make_unique<juce::XmlElement>("VST_INSERTS");
+ }
  state.replaceState(restoredState);
  if(auto* p=state.getParameter("listen"))p->setValueNotifyingHost(0.f);
  readyToMatch.store(false);
@@ -905,4 +927,30 @@ void DrumBusProcessor::removeInsert(int index){
  std::unique_ptr<juce::AudioPluginInstance> old;
  {juce::ScopedLock lock(insertLock);auto& slot=inserts[(size_t)index];old=std::move(slot.instance);slot.description={};slot.bypass=false;}
  if(old)old->releaseResources();
+}
+
+void DrumBusProcessor::restoreInserts(){
+ std::unique_ptr<juce::XmlElement> chain;
+ {juce::ScopedLock lock(insertRestoreLock);if(insertBlockSize<=0)return;chain=std::move(pendingInsertRestore);}
+ if(!chain)return;
+ // Do not replace instances while their native editor is owned by an open BALLPARK editor.
+ bool editorOpen=false;
+ {juce::ScopedLock lock(insertLock);for(auto& slot:inserts)if(slot.instance&&slot.instance->getActiveEditor())editorOpen=true;}
+ if(editorOpen){juce::ScopedLock pendingLock(insertRestoreLock);if(!pendingInsertRestore)pendingInsertRestore=std::move(chain);return;}
+ for(int i=0;i<4;++i)removeInsert(i);
+ for(auto* entry:chain->getChildIterator()){
+  int i=entry->getIntAttribute("index",-1);
+  if(i<0||i>=4)continue;
+  auto* desc=entry->getFirstChildElement();
+  juce::PluginDescription description;
+  if(!desc||!description.loadFromXml(*desc))continue;
+  juce::String error;
+  if(!loadInsert(i,description,error))continue;
+  juce::MemoryBlock data;
+  data.fromBase64Encoding(entry->getStringAttribute("state"));
+  juce::ScopedLock lock(insertLock);
+  auto& slot=inserts[i];
+  if(slot.instance&&data.getSize()>0)slot.instance->setStateInformation(data.getData(),(int)data.getSize());
+  slot.bypass=entry->getBoolAttribute("bypass");
+ }
 }
