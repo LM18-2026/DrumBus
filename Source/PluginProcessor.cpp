@@ -65,6 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DrumBusProcessor::params(){
  p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"wetLoCut",1},"Ambience Wet Lo Cut",juce::NormalisableRange<float>(0.f,500.f,1.f),0.f));
  p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"wetHiCut",1},"Ambience Wet Hi Cut",juce::NormalisableRange<float>(1500.f,20000.f,1.f),20000.f));
  p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"wetInvert",1},"Ambience Wet Polarity Invert",false));
+ p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"insertMode",1},"VST Insert Mode",false));
  return {p.begin(),p.end()};
 }
 int DrumBusProcessor::bandForFrequency(double hz) const {
@@ -112,6 +113,9 @@ void DrumBusProcessor::analyseReference(){
 }
 void DrumBusProcessor::prepareToPlay(double sr,int block){
  rate=sr;
+ insertBlockSize=block;
+ insertMidi.ensureSize(4096);
+ {juce::ScopedLock lock(insertLock);for(auto& slot:inserts)if(slot.instance)slot.instance->prepareToPlay(sr,block);}
  autoRemaining=autoSettle=0;autoGainStatus.store(0);autoGainRequest.store(false);
  powerLow={};powerCutMix.reset(sr,0.02);powerDeltaMix.reset(sr,0.02);powerCutMix.setCurrentAndTargetValue(0.f);powerDeltaMix.setCurrentAndTargetValue(0.f);
  deess={};mud={};mudMix=0;for(auto& v:mudGR)v.store(0);
@@ -317,6 +321,11 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
 
  };
  auto runCompressor=[&](){
+ if(state.getRawParameterValue("insertMode")->load()>0.5f){
+  compReductionDb.store(0.f);compGrVuDb.store(0.f);
+  if(state.getRawParameterValue("compEnable")->load()>0.5f)processInserts(buffer);
+  return;
+ }
  // Two independent detectors run continuously alongside the stereo-linked
  // detector. Crossfade their gain laws over 30 ms when changing modes.
  const bool compOn=state.getRawParameterValue("compEnable")->load()>0.5f;
@@ -849,4 +858,15 @@ void DrumBusProcessor::resetPlugin(){
  for(auto* p:getParameters()){p->beginChangeGesture();p->setValueNotifyingHost(p->getDefaultValue());p->endChangeGesture();}
  {juce::SpinLock::ScopedLockType lock(eqLock);savedMatchValid=false;savedInputValid=false;savedRmsTrim.store(1.f);savedMatchGains.fill(0.f);}
  readyToMatch.store(false);matched.store(false);resetRequested.store(true);resetMeters();
+}
+
+void DrumBusProcessor::processInserts(juce::AudioBuffer<float>& buffer){
+ juce::ScopedTryLock lock(insertLock);
+ if(!lock.isLocked())return;
+ for(auto& slot:inserts){
+  if(slot.instance&&!slot.bypass){
+   insertMidi.clear();
+   slot.instance->processBlock(buffer,insertMidi);
+  }
+ }
 }
