@@ -140,7 +140,9 @@ void DrumBusProcessor::prepareToPlay(double sr,int block){
  eqLevelGain=1.f;
  rmsInputSum=rmsOutputSum=0.0;rmsSamples=0;rmsTrim=1.f;
  rmsTrimSmooth.reset(sr,0.15);rmsTrim=savedRmsTrim.load();rmsTrimSmooth.setCurrentAndTargetValue(rmsTrim);
- setLatencySamples(0);
+ insertDryDelay.setSize(2,maxInsertLatency+1);
+ insertDryDelay.clear();insertDryWrite=0;
+ updateInsertLatency();
  sweetBassSmooth.reset(sr,0.04);sweetTrebleSmooth.reset(sr,0.04);
  sweetGainSmooth.reset(sr,0.04);sweetSatSmooth.reset(sr,0.04);
  sweetBassSmooth.setCurrentAndTargetValue(0.f);sweetTrebleSmooth.setCurrentAndTargetValue(0.f);
@@ -178,7 +180,20 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
  if(buffer.getNumChannels()<2)return;
  if(autoGainRequest.exchange(false)){autoIn=autoOut=0;autoRemaining=juce::roundToInt(rate*5.0);autoSettle=juce::roundToInt(rate*0.05);}
  const bool canBypass=n<=bypassDry.getNumSamples();
- if(canBypass)for(int c=0;c<2;++c)bypassDry.copyFrom(c,0,buffer,c,0,n);
+ if(canBypass){
+  const int capacity=insertDryDelay.getNumSamples();
+  const int latency=juce::jlimit(0,maxInsertLatency,insertLatency.load());
+  if(capacity>latency){
+   for(int i=0;i<n;++i){
+    const int read=(insertDryWrite+capacity-latency)%capacity;
+    for(int c=0;c<2;++c){
+     insertDryDelay.setSample(c,insertDryWrite,buffer.getSample(c,i));
+     bypassDry.setSample(c,i,insertDryDelay.getSample(c,read));
+    }
+    if(++insertDryWrite>=capacity)insertDryWrite=0;
+   }
+  }else for(int c=0;c<2;++c)bypassDry.copyFrom(c,0,buffer,c,0,n);
+ }
  if(resetRequested.exchange(false)){autoRemaining=autoSettle=0;autoGainStatus.store(0);autoGainRequest.store(false);matched.store(false);pendingEqBank.store(-1);eqFadeRemaining=0;eqCrossfading.store(false);capturedCount.store(0);readyToMatch.store(false);analysisPercent.store(0);rmsInputSum=rmsOutputSum=0;rmsSamples=0;rmsTrim=1.f;rmsTrimSmooth.setTargetValue(1.f);wasListening=false;deess={};mud={};mudMix=0;for(auto& v:mudGR)v.store(0);powerLow={};for(auto& f:sweetParam)f.reset();for(auto& ch:sweetBass)for(auto& f:ch)f.reset();for(auto& ch:sweetTreble)for(auto& f:ch)f.reset();reverb.reset();compEnvelope={};compGainDb={};compStereoEnvelope=compStereoGainDb=compGrVuState=0.f;}
  if(autoEqResetRequested.exchange(false)){
   pendingEqBank.store(-1);eqFadeRemaining=0;eqCrossfading.store(false);
@@ -546,6 +561,7 @@ void DrumBusProcessor::loadScaledReverb(float amount,int ir){
 }
 void DrumBusProcessor::timerCallback(){
  restoreInserts();
+ updateInsertLatency();
  if(autoEqResetRequested.load())return;
  if(autoGainStatus.load()==2){
  if(auto* p=state.getParameter("globalOutput")){
@@ -953,4 +969,14 @@ void DrumBusProcessor::restoreInserts(){
   if(slot.instance&&data.getSize()>0)slot.instance->setStateInformation(data.getData(),(int)data.getSize());
   slot.bypass=entry->getBoolAttribute("bypass");
  }
+}
+
+void DrumBusProcessor::updateInsertLatency(){
+ int64_t total=0;
+ if(state.getRawParameterValue("insertMode")->load()>0.5f&&state.getRawParameterValue("compEnable")->load()>0.5f){
+  juce::ScopedLock lock(insertLock);
+  for(auto& slot:inserts)if(slot.instance&&!slot.bypass)total+=juce::jmax(0,slot.instance->getLatencySamples());
+ }
+ const int latency=(int)juce::jmin<int64_t>(total,maxInsertLatency);
+ if(insertLatency.exchange(latency)!=latency||getLatencySamples()!=latency)setLatencySamples(latency);
 }
