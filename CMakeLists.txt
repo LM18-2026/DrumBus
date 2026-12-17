@@ -9,3 +9,11 @@ juce_add_binary_data(DrumBusReference SOURCES REFNoise1.wav LexRoom1.wav LM18_Di
 target_sources(DrumBus PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_link_libraries(DrumBus PRIVATE DrumBusReference juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
 target_compile_definitions(DrumBus PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_PLUGINHOST_VST3=1)
+
+juce_add_console_app(BallparkScanner PRODUCT_NAME "BallparkScanner")
+target_sources(BallparkScanner PRIVATE Source/InsertScanner.cpp)
+target_link_libraries(BallparkScanner PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+target_compile_definitions(BallparkScanner PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+add_dependencies(DrumBus_VST3 BallparkScanner)
+add_custom_command(TARGET DrumBus_VST3 POST_BUILD
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:BallparkScanner>" "$<TARGET_FILE_DIR:DrumBus_VST3>/BallparkScanner.exe")
