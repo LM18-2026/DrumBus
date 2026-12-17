@@ -8,6 +8,7 @@ DrumBusProcessor::DrumBusProcessor()
  for(int k=0;k<fftSize;++k)window[k]=0.5f-0.5f*std::cos(juce::MathConstants<float>::twoPi*(float)k/(fftSize-1));
  // The IR is loaded and amplitude-normalised in prepareToPlay.
 
+ insertFormats.addFormat(std::make_unique<juce::VST3PluginFormat>());
  startTimerHz(10);
 }
 juce::AudioProcessorValueTreeState::ParameterLayout DrumBusProcessor::params(){
@@ -869,4 +870,39 @@ void DrumBusProcessor::processInserts(juce::AudioBuffer<float>& buffer){
    slot.instance->processBlock(buffer,insertMidi);
   }
  }
+}
+
+juce::Array<juce::PluginDescription> DrumBusProcessor::scanInserts(){
+ juce::Array<juce::PluginDescription> result;
+ auto* format=insertFormats.getFormat(0);
+ if(!format)return result;
+ for(auto& file:format->searchPathsForPlugins(format->getDefaultLocationsToSearch(),true,false)){
+  if(file.containsIgnoreCase("BALLPARK")||file.containsIgnoreCase("DrumBus"))continue;
+  juce::OwnedArray<juce::PluginDescription> found;
+  format->findAllTypesForFile(found,file);
+  for(auto* d:found)if(!d->isInstrument&&d->numInputChannels>=2&&d->numOutputChannels>=2)result.add(*d);
+ }
+ return result;
+}
+bool DrumBusProcessor::loadInsert(int index,const juce::PluginDescription& description,juce::String& error){
+ if(index<0||index>=4||description.isInstrument||description.name.containsIgnoreCase("BALLPARK")){error="Unsupported insert";return false;}
+ auto instance=insertFormats.createPluginInstance(description,rate,juce::jmax(1,insertBlockSize),error);
+ if(!instance)return false;
+ instance->disableNonMainBuses();
+ auto layout=instance->getBusesLayout();
+ if(layout.inputBuses.isEmpty()||layout.outputBuses.isEmpty()){error="Stereo effect required";return false;}
+ layout.inputBuses.set(0,juce::AudioChannelSet::stereo());
+ layout.outputBuses.set(0,juce::AudioChannelSet::stereo());
+ if(!instance->setBusesLayout(layout)){error="Stereo layout unsupported";return false;}
+ instance->prepareToPlay(rate,juce::jmax(1,insertBlockSize));
+ std::unique_ptr<juce::AudioPluginInstance> old;
+ {juce::ScopedLock lock(insertLock);auto& slot=inserts[(size_t)index];old=std::move(slot.instance);slot.instance=std::move(instance);slot.description=description;slot.bypass=false;}
+ if(old)old->releaseResources();
+ return true;
+}
+void DrumBusProcessor::removeInsert(int index){
+ if(index<0||index>=4)return;
+ std::unique_ptr<juce::AudioPluginInstance> old;
+ {juce::ScopedLock lock(insertLock);auto& slot=inserts[(size_t)index];old=std::move(slot.instance);slot.description={};slot.bypass=false;}
+ if(old)old->releaseResources();
 }
