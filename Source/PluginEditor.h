@@ -120,6 +120,7 @@ private:
  std::array<juce::ToggleButton,4> insertBypass;
  void refreshInsertControls();
  void chooseInsert(int index);
+ std::unique_ptr<juce::FileChooser> insertChooser;
  struct InsertWindow : juce::DocumentWindow {
   InsertWindow(juce::String name,juce::AudioProcessorEditor* editor):juce::DocumentWindow(name,juce::Colours::darkgrey,juce::DocumentWindow::closeButton){
    setUsingNativeTitleBar(true);setContentOwned(editor,true);setResizable(editor->isResizable(),false);centreWithSize(getWidth(),getHeight());setVisible(true);
