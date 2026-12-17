@@ -43,6 +43,10 @@ public:
  juce::Array<juce::PluginDescription> scanInserts();
  bool loadInsert(int index,const juce::PluginDescription& description,juce::String& error);
  void removeInsert(int index);
+ juce::CriticalSection insertRestoreLock;
+ std::unique_ptr<juce::XmlElement> pendingInsertRestore;
+ void restoreInserts();
+
 
 
  std::array<std::array<std::atomic<float>,2>,2> deessGR{};
