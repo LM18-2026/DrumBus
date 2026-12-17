@@ -974,7 +974,8 @@ void DrumBusProcessor::restoreInserts(){
 void DrumBusProcessor::updateInsertLatency(){
  int64_t total=0;
  if(state.getRawParameterValue("insertMode")->load()>0.5f&&state.getRawParameterValue("compEnable")->load()>0.5f){
-  juce::ScopedLock lock(insertLock);
+  juce::ScopedTryLock lock(insertLock);
+  if(!lock.isLocked())return;
   for(auto& slot:inserts)if(slot.instance&&!slot.bypass)total+=juce::jmax(0,slot.instance->getLatencySamples());
  }
  const int latency=(int)juce::jmin<int64_t>(total,maxInsertLatency);
