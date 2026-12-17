@@ -224,7 +224,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.56.2", {10,8,420,38},23.f);
+ label("LM18 - BALLPARK | V0.56.3", {10,8,420,38},23.f);
  const bool vstMode=processor.state.getRawParameterValue("insertMode")->load()>0.5f;
  const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE",vstMode?"VST INSERTS":"1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
@@ -293,38 +293,88 @@ void DrumBusEditor::refreshInsertControls(){
   insertBypass[i].setToggleState(bypassed[i],juce::dontSendNotification);
  }
 }
+namespace {
+class InsertPicker : public juce::Component, private juce::ListBoxModel {
+public:
+ InsertPicker(juce::Array<juce::File> files,std::function<void(juce::File)> callback):all(std::move(files)),selected(std::move(callback)){
+  addAndMakeVisible(search);addAndMakeVisible(list);addAndMakeVisible(load);
+  search.setTextToShowWhenEmpty("Search VST3 effects...",juce::Colours::grey);
+  search.onTextChange=[this]{filter();};
+  search.onReturnKey=[this]{choose(list.getSelectedRow());};
+  list.setModel(this);list.setRowHeight(26);
+  load.setButtonText("LOAD");load.onClick=[this]{choose(list.getSelectedRow());};
+  filter();setSize(540,480);
+ }
+ ~InsertPicker() override {list.setModel(nullptr);}
+ void resized() override {auto b=getLocalBounds().reduced(10);search.setBounds(b.removeFromTop(30));b.removeFromTop(8);load.setBounds(b.removeFromBottom(30));b.removeFromBottom(8);list.setBounds(b);}
+private:
+ juce::Array<juce::File> all,visible;
+ std::function<void(juce::File)> selected;
+ juce::TextEditor search;
+ juce::ListBox list;
+ juce::TextButton load;
+ void filter(){
+  visible.clear();auto q=search.getText().trim();
+  for(auto& f:all)if(f.getFileNameWithoutExtension().containsIgnoreCase(q)||q.isEmpty())visible.add(f);
+  list.updateContent();list.deselectAllRows();if(!visible.isEmpty())list.selectRow(0);list.repaint();
+ }
+ int getNumRows() override{return visible.size();}
+ void paintListBoxItem(int row,juce::Graphics& g,int w,int h,bool active) override{
+  if(active)g.fillAll(juce::Colour(0xff24566c));
+  g.setColour(juce::Colours::white);
+  if(juce::isPositiveAndBelow(row,visible.size()))g.drawFittedText(visible[row].getFileNameWithoutExtension(),8,0,w-16,h,juce::Justification::centredLeft,1);
+ }
+ void listBoxItemDoubleClicked(int row,const juce::MouseEvent&) override{choose(row);}
+ void returnKeyPressed(int row) override{choose(row);}
+ void choose(int row){
+  if(!juce::isPositiveAndBelow(row,visible.size()))return;
+  auto file=visible[row];auto cb=selected;
+  if(auto* window=findParentComponentOfClass<juce::DialogWindow>())window->exitModalState(0);
+  juce::MessageManager::callAsync([cb,file]{cb(file);});
+ }
+};
+void collectVst3Files(const juce::File& folder,juce::Array<juce::File>& files,int depth=0){
+ if(depth>20||!folder.isDirectory())return;
+ for(auto& f:folder.findChildFiles(juce::File::findFilesAndDirectories,false)){
+  if(f.hasFileExtension("vst3")){
+   if(!f.getFullPathName().containsIgnoreCase("BALLPARK")&&!f.getFullPathName().containsIgnoreCase("DrumBus")&&!files.contains(f))files.add(f);
+  }else if(f.isDirectory()&&!f.isSymbolicLink())collectVst3Files(f,files,depth+1);
+ }
+}
+}
 void DrumBusEditor::chooseInsert(int index){
- if(insertChooser)return;
- auto folder=juce::File("C:/Program Files/Common Files/VST3");
- insertChooser=std::make_unique<juce::FileChooser>("Select VST3 effect",folder,"*.vst3",true);
+ juce::Array<juce::File> files;
+ auto* format=processor.insertFormats.getFormat(0);
+ if(!format)return;
+ auto paths=format->getDefaultLocationsToSearch();
+ for(int i=0;i<paths.getNumPaths();++i)collectVst3Files(paths[i],files);
+ struct Sorter {int compareElements(const juce::File& a,const juce::File& b)const{return a.getFileName().compareIgnoreCase(b.getFileName());}} sorter;
+ files.sort(sorter);
  juce::Component::SafePointer<DrumBusEditor> safe(this);
- insertChooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles|juce::FileBrowserComponent::canSelectDirectories,[safe,index](const juce::FileChooser& chooser){
+ auto callback=[safe,index](juce::File file){
   if(safe==nullptr)return;
-  auto file=chooser.getResult();
-  juce::MessageManager::callAsync([safe,index,file]{
-   if(safe==nullptr)return;
-   safe->insertChooser.reset();
-   if(!file.exists()||!file.hasFileExtension("vst3"))return;
-   if(file.getFullPathName().containsIgnoreCase("BALLPARK")||file.getFullPathName().containsIgnoreCase("DrumBus"))return;
-   auto* format=safe->processor.insertFormats.getFormat(0);
-   if(!format)return;
-   juce::OwnedArray<juce::PluginDescription> descriptions;
-   format->findAllTypesForFile(descriptions,file.getFullPathName());
-   juce::Array<juce::PluginDescription> found;
-   for(auto* d:descriptions)if(!d->isInstrument&&d->numInputChannels>=2&&d->numOutputChannels>=2)found.add(*d);
-   if(found.isEmpty()){juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"VST3","No compatible stereo effect found");return;}
-   auto load=[safe,index,found](int choice){
-    if(safe==nullptr||choice<=0||choice>found.size())return;
-    juce::String error;safe->insertWindows[index].reset();
-    if(!safe->processor.loadInsert(index,found[choice-1],error))juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"VST3",error);
-    safe->refreshInsertControls();
-   };
-   if(found.size()==1){load(1);return;}
-   juce::PopupMenu menu;
-   for(int i=0;i<found.size();++i)menu.addItem(i+1,found[i].name);
-   menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&safe->insertSelect[index]),load);
-  });
- });
+  auto* format=safe->processor.insertFormats.getFormat(0);
+  if(!format)return;
+  juce::OwnedArray<juce::PluginDescription> descriptions;
+  format->findAllTypesForFile(descriptions,file.getFullPathName());
+  juce::Array<juce::PluginDescription> found;
+  for(auto* d:descriptions)if(!d->isInstrument&&d->numInputChannels>=2&&d->numOutputChannels>=2)found.add(*d);
+  if(found.isEmpty()){juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"VST3","No compatible stereo effect found");return;}
+  auto load=[safe,index,found](int choice){
+   if(safe==nullptr||choice<=0||choice>found.size())return;
+   juce::String error;safe->insertWindows[index].reset();
+   if(!safe->processor.loadInsert(index,found[choice-1],error))juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"VST3",error);
+   safe->refreshInsertControls();
+  };
+  if(found.size()==1){load(1);return;}
+  juce::PopupMenu menu;for(int i=0;i<found.size();++i)menu.addItem(i+1,found[i].name);
+  menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&safe->insertSelect[index]),load);
+ };
+ juce::DialogWindow::LaunchOptions options;
+ options.content.setOwned(new InsertPicker(std::move(files),callback));
+ options.dialogTitle="Select VST3 effect";options.dialogBackgroundColour=juce::Colour(0xff1a2532);
+ options.componentToCentreAround=this;options.escapeKeyTriggersCloseButton=true;options.useNativeTitleBar=true;options.resizable=true;
+ options.launchAsync();
 }
 
 void DrumBusEditor::openInsertEditor(int index){
