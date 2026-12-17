@@ -224,7 +224,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.56", {10,8,420,38},23.f);
+ label("LM18 - BALLPARK | V0.56.1", {10,8,420,38},23.f);
  const bool vstMode=processor.state.getRawParameterValue("insertMode")->load()>0.5f;
  const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE",vstMode?"VST INSERTS":"1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
@@ -275,13 +275,22 @@ void DrumBusEditor::paint(juce::Graphics& g){
 void DrumBusEditor::refreshInsertControls(){
  const bool mode=processor.state.getRawParameterValue("insertMode")->load()>0.5f;
  for(auto* c:std::array<juce::Component*,6>{&compInput,&compOutput,&compAttack,&compRelease,&compRatio,&compMode})c->setVisible(!mode);
- juce::ScopedLock lock(processor.insertLock);
+ std::array<juce::String,4> names;
+ std::array<bool,4> loaded{},bypassed{};
+ {
+  juce::ScopedTryLock lock(processor.insertLock);
+  if(!lock.isLocked())return;
+  for(int i=0;i<4;++i){
+   const auto& slot=processor.inserts[i];
+   loaded[i]=slot.instance!=nullptr;bypassed[i]=slot.bypass;
+   names[i]=loaded[i]?slot.description.name:"EMPTY";
+  }
+ }
  for(int i=0;i<4;++i){
-  auto& slot=processor.inserts[i];
-  insertEdit[i].setVisible(mode);insertUp[i].setVisible(mode);insertUp[i].setEnabled(i>0);insertEdit[i].setEnabled(slot.instance!=nullptr);
+  insertEdit[i].setVisible(mode);insertUp[i].setVisible(mode);insertUp[i].setEnabled(i>0);insertEdit[i].setEnabled(loaded[i]);
   insertSelect[i].setVisible(mode);insertRemove[i].setVisible(mode);insertBypass[i].setVisible(mode);
-  insertSelect[i].setButtonText(slot.instance?slot.description.name:"EMPTY");
-  insertBypass[i].setToggleState(slot.bypass,juce::dontSendNotification);
+  if(insertSelect[i].getButtonText()!=names[i])insertSelect[i].setButtonText(names[i]);
+  insertBypass[i].setToggleState(bypassed[i],juce::dontSendNotification);
  }
 }
 void DrumBusEditor::chooseInsert(int index){
