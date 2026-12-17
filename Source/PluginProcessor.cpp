@@ -8,7 +8,7 @@ DrumBusProcessor::DrumBusProcessor()
  for(int k=0;k<fftSize;++k)window[k]=0.5f-0.5f*std::cos(juce::MathConstants<float>::twoPi*(float)k/(fftSize-1));
  // The IR is loaded and amplitude-normalised in prepareToPlay.
 
- insertFormats.addFormat(std::make_unique<juce::VST3PluginFormat>());
+ insertFormats.addFormat(new juce::VST3PluginFormat());
  startTimerHz(10);
 }
 juce::AudioProcessorValueTreeState::ParameterLayout DrumBusProcessor::params(){
