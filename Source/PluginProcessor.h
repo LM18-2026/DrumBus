@@ -28,6 +28,19 @@ public:
  void getStateInformation(juce::MemoryBlock&) override;
  void setStateInformation(const void*,int) override;
  juce::AudioProcessorValueTreeState state;
+ // Subhost infrastructure: ownership stays on the control thread.
+ struct InsertSlot {
+  std::unique_ptr<juce::AudioPluginInstance> instance;
+  juce::PluginDescription description;
+  bool bypass=false;
+ };
+ std::array<InsertSlot,4> inserts;
+ juce::CriticalSection insertLock;
+ juce::AudioPluginFormatManager insertFormats;
+ juce::MidiBuffer insertMidi;
+ int insertBlockSize=0;
+ void processInserts(juce::AudioBuffer<float>& buffer);
+
  std::array<std::array<std::atomic<float>,2>,2> deessGR{};
  std::array<std::atomic<float>,2> mudGR{};
  std::atomic<int> analysisPercent{0};
