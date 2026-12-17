@@ -46,6 +46,12 @@ public:
  juce::CriticalSection insertRestoreLock;
  std::unique_ptr<juce::XmlElement> pendingInsertRestore;
  void restoreInserts();
+ static constexpr int maxInsertLatency=1048576;
+ std::atomic<int> insertLatency{0};
+ juce::AudioBuffer<float> insertDryDelay;
+ int insertDryWrite=0;
+ void updateInsertLatency();
+
 
 
 
