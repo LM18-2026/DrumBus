@@ -1,6 +1,12 @@
 #include <juce_audio_utils/juce_audio_utils.h>
+#if JUCE_WINDOWS
+#include <windows.h>
+#endif
 int main(int argc,char** argv){
  if(argc!=3)return 2;
+#if JUCE_WINDOWS
+ SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#endif
  juce::ScopedJuceInitialiser_GUI init;
  juce::VST3PluginFormat format;
  juce::OwnedArray<juce::PluginDescription> descriptions;
