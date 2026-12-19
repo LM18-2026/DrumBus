@@ -14,6 +14,7 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  globalOutputAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"globalOutput",globalOutput);
  globalBypassAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"globalBypass",globalBypass);
  addAndMakeVisible(moduleOrder);
+ moduleOrder.setTooltip("Click to swap the order of AMBIENCE and 1176 / VST INSERTS.");
  addAndMakeVisible(insertMode);
  insertModeAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"insertMode",insertMode);
  for(int i=0;i<4;++i){
@@ -80,7 +81,7 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  sweetSatAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"sweetSat",sweetSat);
  addAndMakeVisible(meterReset);
  meterReset.onClick=[this]{processor.resetMeters();};
- addAndMakeVisible(analyse);addAndMakeVisible(enabled);addAndMakeVisible(blend);addAndMakeVisible(depth);addAndMakeVisible(tiltAmount);addAndMakeVisible(reverbWet);addAndMakeVisible(reverbLength);addAndMakeVisible(reverbEnabled);addAndMakeVisible(compEnabled);addAndMakeVisible(compInput);addAndMakeVisible(compOutput);addAndMakeVisible(compAttack);addAndMakeVisible(compRelease);addAndMakeVisible(compRatio);addAndMakeVisible(compMode);
+ addAndMakeVisible(analyse);addAndMakeVisible(enabled);addAndMakeVisible(depth);addAndMakeVisible(tiltAmount);addAndMakeVisible(reverbWet);addAndMakeVisible(reverbLength);addAndMakeVisible(reverbEnabled);addAndMakeVisible(compEnabled);addAndMakeVisible(compInput);addAndMakeVisible(compOutput);addAndMakeVisible(compAttack);addAndMakeVisible(compRelease);addAndMakeVisible(compRatio);addAndMakeVisible(compMode);
  compEnableAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"compEnable",compEnabled);
  compMode.addItem("STEREO",1);compMode.addItem("DUAL MONO",2);
  compModeAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.state,"compMode",compMode);
@@ -101,10 +102,6 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
   knob->setTextBoxStyle(juce::Slider::TextBoxBelow,false,90,24);
   knob->setNumDecimalPlacesToDisplay(0);
  }
- blend.setSliderStyle(juce::Slider::LinearHorizontal);
- blend.setTextBoxStyle(juce::Slider::TextBoxRight,false,65,24);
- blend.setNumDecimalPlacesToDisplay(0);
- blendAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,"blend",blend);
  depth.setSliderStyle(juce::Slider::LinearHorizontal);
  depth.setTextBoxStyle(juce::Slider::TextBoxRight,false,65,24);
  depth.setNumDecimalPlacesToDisplay(0);
@@ -136,7 +133,7 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  processor.getEqResponse(responseCurve);
  const auto initReset=[&](NumericSlider& slider,const char* id){if(auto* p=processor.state.getParameter(id))slider.resetValue=p->convertFrom0to1(p->getDefaultValue());slider.addMouseListener(&slider,true);};
  initReset(wetLoCut,"wetLoCut");initReset(wetHiCut,"wetHiCut");
- initReset(matchOutput,"matchOutput");initReset(globalOutput,"globalOutput");initReset(blend,"blend");initReset(depth,"strength");initReset(tiltAmount,"tiltDb");initReset(reverbWet,"reverbMix");initReset(reverbLength,"reverbLength");initReset(compInput,"compInput");initReset(compOutput,"compOutput");initReset(compAttack,"compAttack");initReset(compRelease,"compRelease");initReset(sweetBass,"sweetBass");initReset(sweetTreble,"sweetTreble");initReset(sweetFreq,"sweetFreq");initReset(sweetGain,"sweetGain");initReset(sweetQ,"sweetQ");initReset(sweetSat,"sweetSat");
+ initReset(matchOutput,"matchOutput");initReset(globalOutput,"globalOutput");initReset(depth,"strength");initReset(tiltAmount,"tiltDb");initReset(reverbWet,"reverbMix");initReset(reverbLength,"reverbLength");initReset(compInput,"compInput");initReset(compOutput,"compOutput");initReset(compAttack,"compAttack");initReset(compRelease,"compRelease");initReset(sweetBass,"sweetBass");initReset(sweetTreble,"sweetTreble");initReset(sweetFreq,"sweetFreq");initReset(sweetGain,"sweetGain");initReset(sweetQ,"sweetQ");initReset(sweetSat,"sweetSat");
  const char* ids[]={"Freq","Q","Sens","Range","Attack","Release"};
  const char* suffix[]={" Hz",""," dB"," dB"," ms"," ms"};
  const char* switches[]={"On","Listen","Delta"};
@@ -159,7 +156,7 @@ DrumBusEditor::DrumBusEditor(DrumBusProcessor& p):juce::AudioProcessorEditor(&p)
  powerAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.state,"powerEnable",powerEnabled);
  for(auto* k:{&sweetBass,&sweetTreble,&sweetFreq,&sweetGain,&sweetQ,&sweetSat,&compInput,&compOutput,&compAttack,&compRelease}){
  k->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);k->setTextBoxStyle(juce::Slider::TextBoxBelow,false,80,22);}
- for(auto* k:{&sweetBass,&sweetTreble,&sweetSat,&reverbWet,&reverbLength,&blend,&depth})k->setTextValueSuffix(" %");
+ for(auto* k:{&sweetBass,&sweetTreble,&sweetSat,&reverbWet,&reverbLength,&depth})k->setTextValueSuffix(" %");
  for(auto* k:{&sweetGain,&compInput,&compOutput,&tiltAmount})k->setTextValueSuffix(" dB");
  sweetFreq.setTextValueSuffix(" Hz");compAttack.setTextValueSuffix(" ms");compRelease.setTextValueSuffix(" ms");
  addAndMakeVisible(powerDelta);addAndMakeVisible(powerCut);addAndMakeVisible(rmsMatch);addAndMakeVisible(pluginReset);
@@ -189,8 +186,8 @@ void DrumBusEditor::resized(){
  auto head=[&](juce::Component& c,int id){place(c,id,panels[id].getWidth()-55,8,45,25);};
  head(dsSection,1);head(mudButtons[0],6);head(enabled,0);head(reverbEnabled,2);head(compEnabled,3);head(sweetEnabled,4);head(powerEnabled,5);
  int w=panels[0].getWidth();place(referenceType,0,12,65,w-24,28);place(analyse,0,12,105,w-104,28);place(autoEqReset,0,w-86,105,74,28);place(loadRef,0,12,140,88,26);place(customName,0,106,140,w-118,26);place(fixedRefFolder,0,12,675,w-104,26);place(selectRefFolder,0,w-86,675,74,26);
- juce::Slider* eq[]={&depth,&blend,&tiltAmount,&matchOutput};
- for(int j=0;j<4;++j)place(*eq[j],0,12,360+j*75,w-24,32);
+ juce::Slider* eq[]={&depth,&tiltAmount,&matchOutput};
+ for(int j=0;j<3;++j)place(*eq[j],0,12,360+j*90,w-24,32);
  w=panels[6].getWidth();place(mudButtons[1],6,10,43,w-20,25);place(mudButtons[2],6,10,75,w-20,25);
  for(int j=0;j<6;++j)place(mudSliders[j],6,12,258+j*56,w-24,24);
  place(mudButtons[3],6,10,590,(w-28)/2,25);place(mudButtons[4],6,w/2+4,590,(w-28)/2,25);
@@ -224,7 +221,7 @@ void DrumBusEditor::paint(juce::Graphics& g){
  auto bg=juce::Colour(0xff101721),panel=juce::Colour(0xff1a2532),cyan=juce::Colour(0xff3dbadf),muted=juce::Colour(0xffd4e4f6);
  g.fillAll(bg);
  auto label=[&](juce::String t,juce::Rectangle<int> r,float size=12.f){g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(size)));g.drawFittedText(t,r,juce::Justification::centred,1);};
- label("LM18 - BALLPARK | V0.57.1", {10,8,420,38},23.f);
+ label("LM18 - BALLPARK | V0.58.0", {10,8,420,38},23.f);
  const bool vstMode=processor.state.getRawParameterValue("insertMode")->load()>0.5f;
  const char* names[]={"AUTO EQ","DE-ESSER","AMBIENCE",vstMode?"VST INSERTS":"1176","SWEET ENERGY","POWER EQ","DE-MUDDER"};
  for(int i=0;i<7;++i){auto p=panels[i];g.setColour(panel);g.fillRoundedRectangle(p.toFloat(),5);g.setColour(cyan);g.drawRoundedRectangle(p.toFloat(),5,1);label(names[i],p.withHeight(40).withTrimmedRight(55),15);}
@@ -237,8 +234,8 @@ void DrumBusEditor::paint(juce::Graphics& g){
  for(int i=0;i<=20;++i){float a=juce::MathConstants<float>::pi*(-0.75f+1.5f*i/20.f);float sn=std::sin(a),cs=std::cos(a);g.drawLine(cx+sn*rad,cy-cs*rad,cx+sn*(rad+((i%5==0)?5:2)),cy-cs*(rad+((i%5==0)?5:2)),1);if(i%5==0){auto v=sl.proportionOfLengthToValue(i/20.0);g.drawText(fmt(v),(int)(cx+sn*(rad+13))-20,(int)(cy-cs*(rad+10))-6,40,12,juce::Justification::centred);}}
  }else{int x=b.getX()+8,w=b.getWidth()-sl.getTextBoxWidth()-24,y=b.getBottom();for(int i=0;i<=20;++i){int xx=x+w*i/20;g.drawVerticalLine(xx,(float)y,(float)y+(i%5==0?5:2));if(i%5==0)g.drawText(fmt(sl.proportionOfLengthToValue(i/20.0)),xx-19,y+5,38,12,juce::Justification::centred);}}
  };
- const char* eqNames[]={"DEPTH","BLEND","TILT","OUTPUT"};juce::Slider* eq[]={&depth,&blend,&tiltAmount,&matchOutput};
- for(int j=0;j<4;++j){label(eqNames[j],eq[j]->getBounds().translated(0,-23).withHeight(20));scale(*eq[j],false);}
+ const char* eqNames[]={"DEPTH","TILT","OUTPUT"};juce::Slider* eq[]={&depth,&tiltAmount,&matchOutput};
+ for(int j=0;j<3;++j){label(eqNames[j],eq[j]->getBounds().translated(0,-23).withHeight(20));scale(*eq[j],false);}
  auto graph=at(0,12,185,panels[0].getWidth()-24,120).toFloat();g.setColour(bg);g.fillRect(graph);g.setColour(muted);g.drawHorizontalLine((int)graph.getCentreY(),graph.getX(),graph.getRight());
  // Match the processor response grid exactly: 20 Hz to 20 kHz, logarithmic.
  g.setFont(juce::Font(juce::FontOptions(10.f)));

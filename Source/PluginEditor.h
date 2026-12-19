@@ -82,7 +82,8 @@ private:
   if(e!=lastEnd||r!=lastReverse||m!=lastMudEnd){lastEnd=e;lastReverse=r;lastMudEnd=m;resized();}
   mudButtons[1].setButtonText(m?"END OF CHAIN":"POST AUTO EQ");
   dsEnd.setButtonText(processor.state.getRawParameterValue("deessEnd")->load()>0.5f?"END OF CHAIN":"POST AUTO EQ");
-  moduleOrder.setButtonText(processor.state.getRawParameterValue("moduleOrder")->load()>0.5f?"1176 > AMBIENCE":"AMBIENCE > 1176");
+  const juce::String orderedModule=processor.state.getRawParameterValue("insertMode")->load()>0.5f?"VST INSERTS":"1176";
+  moduleOrder.setButtonText(r?orderedModule+" > AMBIENCE":"AMBIENCE > "+orderedModule);
   powerDelta.setButtonText(powerDelta.getToggleState()?"SAT DELTA":"SAT FULL");
   const int ag=processor.autoGainStatus.load();rmsMatch.setButtonText(ag==1||ag==2?"MEASURING":ag==3?"RETRY GAIN":"AUTO GAIN");rmsMatch.setEnabled(ag!=1&&ag!=2);
   if(refWorker&&refWorker->done.load()){
@@ -105,7 +106,7 @@ private:
  juce::ToggleButton globalBypass{"BYPASS"};
  std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> matchOutputAttachment,globalOutputAttachment;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> globalBypassAttachment;
- NumericSlider blend,depth,tiltAmount,reverbWet,reverbLength,wetLoCut,wetHiCut;
+ NumericSlider depth,tiltAmount,reverbWet,reverbLength,wetLoCut,wetHiCut;
  juce::ToggleButton wetInvert{"POLARITY"};
  std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> wetLoA,wetHiA;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> wetInvertA;
@@ -139,7 +140,7 @@ private:
  std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sweetBassAttachment,sweetTrebleAttachment,
   sweetFreqAttachment,sweetGainAttachment,sweetQAttachment,sweetSatAttachment;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> enableAttachment,tiltEnabledAttachment;
- std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> blendAttachment,depthAttachment,tiltAmountAttachment,reverbWetAttachment,reverbLengthAttachment;
+ std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> depthAttachment,tiltAmountAttachment,reverbWetAttachment,reverbLengthAttachment;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reverbEnableAttachment,compEnableAttachment;
  std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> compInputAttachment,compOutputAttachment,compAttackAttachment,compReleaseAttachment;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> compRatioAttachment,compModeAttachment,referenceAttachment;

@@ -15,7 +15,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout DrumBusProcessor::params(){
  std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
  p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"listen",1},"Analyse",false));
  p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"enable",1},"Auto EQ",true));
- p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"blend",1},"EQ Blend",juce::NormalisableRange<float>(0.f,100.f,1.f),100.f));
+ // Retain the old parameter ID/index for existing Cubase sessions and automation.
+ // V0.58 no longer uses this value: the match EQ is always fully serial.
+ p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"blend",1},"Legacy EQ Blend (inactive)",juce::NormalisableRange<float>(0.f,100.f,1.f),100.f));
  p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"strength",1},"Match Depth",juce::NormalisableRange<float>(0.f,100.f,1.f),35.f));
  p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"tiltEnable",1},"Tilt EQ Enabled",false));
  p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"tiltDb",1},"Tilt dB",juce::NormalisableRange<float>(-12.f,12.f,0.1f),0.f));
@@ -233,8 +235,8 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
    if(start+count>=captureSize)readyToMatch.store(true,std::memory_order_release);
   }
  }
- const float blend=juce::jlimit(0.f,1.f,*state.getRawParameterValue("blend")/100.f);
- const bool eqActive=blend>0.f && *state.getRawParameterValue("enable")>0.5f && matched.load(std::memory_order_acquire);
+ const bool eqEnabled=state.getRawParameterValue("enable")->load()>0.5f;
+ const bool eqActive=eqEnabled && matched.load(std::memory_order_acquire);
  // All coefficient updates happen in an inactive bank on the message thread.
  // The audio thread owns filter states and crossfades for 50 ms.
  const int requested=pendingEqBank.exchange(-1,std::memory_order_acq_rel);
@@ -263,7 +265,8 @@ void DrumBusProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiB
     }else if(eqActive){
      for(auto& filter:eqBanks[(size_t)active][(size_t)c])wet=filter.processSample(wet);
     }
-    data[i]=dry*(1.f-blend)+wet*blend;
+    // Depth is applied to the filter coefficients; do not mix dry and EQ paths.
+    if(eqEnabled)data[i]=wet;
    }
    if(fading && --eqFadeRemaining==0){
     activeEqBank.store(eqFadeTo,std::memory_order_release);
@@ -672,8 +675,7 @@ bool DrumBusProcessor::getEqResponse(EqResponse& response){
  // Never overwrite the last valid curve if the EQ is being rebuilt.
  if(!lock.isLocked())return false;
  const bool enabled=state.getRawParameterValue("enable")->load()>0.5f;
- const double blend=juce::jlimit(0.0,1.0,(double)state.getRawParameterValue("blend")->load()/100.0);
- if(!enabled || blend<=0.0){
+ if(!enabled){
   response.fill(0.f);
   return true;
  }
@@ -687,9 +689,8 @@ bool DrumBusProcessor::getEqResponse(EqResponse& response){
   for(const auto& filter:eqBanks[(size_t)(pending>=0?pending:activeEqBank.load(std::memory_order_acquire))][0]){
    magnitude*=filter.coefficients->getMagnitudeForFrequency(hz,rate);
   }
-  // Magnitude of dry/wet mixing, excluding time-varying RMS level trim.
-  const double mixed=(1.0-blend)+blend*magnitude;
-  nextResponse[(size_t)i]=(float)juce::jlimit(-60.0,60.0,20.0*std::log10(juce::jmax(1.e-9,mixed)));
+  // Serial match EQ magnitude, excluding time-varying RMS level trim.
+  nextResponse[(size_t)i]=(float)juce::jlimit(-60.0,60.0,20.0*std::log10(juce::jmax(1.e-9,magnitude)));
  }
  response=nextResponse;
  return true;
@@ -887,7 +888,7 @@ void DrumBusProcessor::processDeess(juce::AudioBuffer<float>& buffer,int n){
 }
 
 void DrumBusProcessor::resetAutoEq(){
- for(const char* id:{"listen","tiltDb","matchOutput","blend","strength","enable"}){
+ for(const char* id:{"listen","tiltDb","matchOutput","strength","enable"}){
   if(auto* p=state.getParameter(id)){p->beginChangeGesture();p->setValueNotifyingHost(p->getDefaultValue());p->endChangeGesture();}
  }
  {juce::SpinLock::ScopedLockType lock(eqLock);savedMatchValid=false;savedInputValid=false;savedRmsTrim.store(1.f);savedMatchGains.fill(0.f);}
